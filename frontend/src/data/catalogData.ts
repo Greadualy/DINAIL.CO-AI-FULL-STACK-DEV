@@ -1,4 +1,6 @@
 export type MainCategory = 'Semua' | 'Basic' | 'Classic' | 'Luxury' | 'Prestige';
+export type CatalogDisplayType = 'hand' | 'case';
+export type CatalogSortPriority = 1 | 2 | 3;
 
 export interface CatalogDesignItem {
   id: string;
@@ -8,10 +10,112 @@ export interface CatalogDesignItem {
   recommendedShape: string;
   description: string;
   img: string;
+  /** Klasifikasi tampilan foto: pose jari tangan ('hand') atau kotak mika ('case') */
+  displayType: CatalogDisplayType;
+  /** Prioritas urutan: 1 = hand bersih, 2 = hand berproperti, 3 = case mika */
+  sortPriority: CatalogSortPriority;
   /** Posisi fokus crop object-position (default 'center') */
   imagePosition?: string;
-  /** Skala zoom ringan opsional (default 1) */
+  /** Skala zoom fokus bawaan (default 1) */
   imageScale?: number;
+  /** Penyesuaian CSS filter opsional (contoh: kecerahan/kontras) */
+  imageFilter?: string;
+}
+
+interface RawCatalogDesignItem {
+  id: string;
+  name: string;
+  category: Exclude<MainCategory, 'Semua'>;
+  priceRange: string;
+  recommendedShape: string;
+  description: string;
+  img: string;
+  imagePosition?: string;
+  imageScale?: number;
+  imageFilter?: string;
+}
+
+/** 14 foto kotak mika ('case') */
+const CASE_IMAGE_FILES = new Set<string>([
+  'basic-2.webp',
+  'classic-5.webp',
+  'classic-6.webp',
+  'classic-7.webp',
+  'classic-9.webp',
+  'luxury-7.webp',
+  'luxury-8.webp',
+  'luxury-9.webp',
+  'luxury-10.webp',
+  'luxury-11.webp',
+  'luxury-18.webp',
+  'prestige-3.webp',
+  'prestige-4.webp',
+  'prestige-6.webp',
+]);
+
+/** 24 foto pose jari bersih ('hand' — Prioritas 1) */
+const HAND_PRIORITY_1_FILES = new Set<string>([
+  'basic-1.webp',
+  'basic-4.webp',
+  'basic-5.webp',
+  'basic-6.webp',
+  'classic-1.webp',
+  'classic-3.webp',
+  'classic-4.webp',
+  'classic-8.webp',
+  'classic-10.webp',
+  'classic-11.webp',
+  'classic-12.webp',
+  'classic-13.webp',
+  'luxury-3.webp',
+  'luxury-4.webp',
+  'luxury-5.webp',
+  'luxury-6.webp',
+  'luxury-12.webp',
+  'luxury-13.webp',
+  'luxury-14.webp',
+  'luxury-15.webp',
+  'luxury-16.webp',
+  'luxury-17.webp',
+  'prestige-7.webp',
+  'prestige-8.webp',
+]);
+
+/** 7 foto pose jari berproperti ('hand' — Prioritas 2) */
+const HAND_PRIORITY_2_FILES = new Set<string>([
+  'basic-3.webp',
+  'classic-2.webp',
+  'luxury-1.webp',
+  'luxury-2.webp',
+  'prestige-1.webp',
+  'prestige-2.webp',
+  'prestige-5.webp',
+]);
+
+/** Smart Focal Crop & visual tuning khusus agar proporsi kuku dan pencahayaan seragam */
+export const SMART_FOCAL_CROPS: Record<
+  string,
+  { objectPosition: string; scale: number; filter?: string }
+> = {
+  'basic-3.webp': { objectPosition: '35% 82%', scale: 1.38 },
+  'classic-2.webp': { objectPosition: '42% 58%', scale: 1.36 },
+  'classic-3.webp': { objectPosition: '58% 46%', scale: 1.72 },
+  'classic-4.webp': {
+    objectPosition: '60% 48%',
+    scale: 1.16,
+    filter: 'brightness(1.15) contrast(1.03)',
+  },
+  'classic-8.webp': { objectPosition: '50% 78%', scale: 1.26 },
+  'luxury-1.webp': { objectPosition: '52% 30%', scale: 1.34 },
+  'luxury-2.webp': { objectPosition: '45% 30%', scale: 1.34 },
+  'prestige-1.webp': { objectPosition: '48% 40%', scale: 1.28 },
+  'prestige-2.webp': { objectPosition: '50% 35%', scale: 1.28 },
+  'prestige-5.webp': { objectPosition: '48% 58%', scale: 1.24 },
+};
+
+function getFileName(imgPath: string): string {
+  const parts = imgPath.split('/');
+  return parts[parts.length - 1] || imgPath;
 }
 
 export const MAIN_CATEGORIES: MainCategory[] = [
@@ -22,7 +126,7 @@ export const MAIN_CATEGORIES: MainCategory[] = [
   'Prestige',
 ];
 
-export const CATALOG_DESIGNS: CatalogDesignItem[] = [
+const RAW_CATALOG_DESIGNS: RawCatalogDesignItem[] = [
   // ── BASIC TIER (6 Desain) ────────────────────────────────────────────────────
   {
     id: 'basic-1',
@@ -510,3 +614,27 @@ export const CATALOG_DESIGNS: CatalogDesignItem[] = [
     imagePosition: '55% 58%',
   },
 ];
+
+export const CATALOG_DESIGNS: CatalogDesignItem[] = RAW_CATALOG_DESIGNS.map((item) => {
+  const fileName = getFileName(item.img);
+  const isCase = CASE_IMAGE_FILES.has(fileName);
+  const displayType: CatalogDisplayType = isCase ? 'case' : 'hand';
+  const sortPriority: CatalogSortPriority = isCase
+    ? 3
+    : HAND_PRIORITY_2_FILES.has(fileName)
+      ? 2
+      : HAND_PRIORITY_1_FILES.has(fileName)
+        ? 1
+        : 1;
+
+  const smartCrop = SMART_FOCAL_CROPS[fileName];
+
+  return {
+    ...item,
+    displayType,
+    sortPriority,
+    imagePosition: smartCrop ? smartCrop.objectPosition : item.imagePosition,
+    imageScale: smartCrop ? smartCrop.scale : item.imageScale,
+    imageFilter: smartCrop?.filter ?? item.imageFilter,
+  };
+});

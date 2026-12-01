@@ -1,14 +1,19 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { motion } from 'motion/react';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import {
+  DashboardReveal,
+  OfflineSalesImportSkeleton,
+} from '@/components/dashboard/DashboardMotionSkeleton';
 import {
   type OfflineSaleItem,
   type OfflineBatch,
   formatRupiah,
   parseNominal,
+  parseDashboardTimestamp,
   saveOfflineSales,
   saveOfflineBatches,
   IconDownload,
@@ -20,6 +25,7 @@ import {
 export interface OfflineSalesImportViewProps {
   offlineSales: OfflineSaleItem[];
   offlineBatches: OfflineBatch[];
+  isLoading?: boolean;
   onOfflineDataChange: (nextSales: OfflineSaleItem[], nextBatches: OfflineBatch[]) => void;
   onShowToast: (message: string) => void;
 }
@@ -27,6 +33,7 @@ export interface OfflineSalesImportViewProps {
 export default function OfflineSalesImportView({
   offlineSales,
   offlineBatches,
+  isLoading = false,
   onOfflineDataChange,
   onShowToast,
 }: OfflineSalesImportViewProps) {
@@ -144,16 +151,18 @@ export default function OfflineSalesImportView({
     }));
 
     const totalBatchNominal = newItems.reduce((acc, curr) => acc + curr.nominal, 0);
+    const now = new Date();
     const newBatch: OfflineBatch = {
       batchId,
       fileName: previewFileName,
-      importedAt: new Date().toLocaleDateString('id-ID', {
+      importedAt: now.toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       }),
+      importedAtIso: now.toISOString(),
       rowCount: newItems.length,
       totalNominal: totalBatchNominal,
     };
@@ -200,18 +209,45 @@ export default function OfflineSalesImportView({
     ? previewRows.reduce((acc, row) => acc + row.nominal, 0)
     : 0;
 
+  const sortedBatches = useMemo(() => {
+    return [...offlineBatches].sort((a, b) => {
+      const tA = parseDashboardTimestamp(a.importedAtIso || a.importedAt, a.batchId);
+      const tB = parseDashboardTimestamp(b.importedAtIso || b.importedAt, b.batchId);
+      if (tB !== tA) return tB - tA;
+      return b.batchId.localeCompare(a.batchId);
+    });
+  }, [offlineBatches]);
+
+  const summaryMetrics = useMemo(() => {
+    const totalBatches = sortedBatches.length;
+    const totalTransactions =
+      offlineSales.length > 0
+        ? offlineSales.length
+        : sortedBatches.reduce((sum, b) => sum + (b.rowCount || 0), 0);
+    const totalOmzet =
+      offlineSales.length > 0
+        ? offlineSales.reduce((sum, s) => sum + (s.nominal || 0), 0)
+        : sortedBatches.reduce((sum, b) => sum + (b.totalNominal || 0), 0);
+    return { totalBatches, totalTransactions, totalOmzet };
+  }, [sortedBatches, offlineSales]);
+
+  if (isLoading) {
+    return <OfflineSalesImportSkeleton />;
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       {/* Box Upload */}
-      <div
-        className="dashboard-card"
-        style={{
-          backgroundColor: '#FFFFFF',
-          border: '1px solid #ECE6E0',
-          borderRadius: 16,
-          padding: '24px 28px',
-        }}
-      >
+      <DashboardReveal delayMs={0}>
+        <div
+          className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #ECE6E0',
+            borderRadius: 16,
+            padding: '24px 28px',
+          }}
+        >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
           <div>
             <h3 style={{ fontSize: 14, fontWeight: 700, color: '#141413', margin: 0 }}>
@@ -354,7 +390,7 @@ export default function OfflineSalesImportView({
             </h4>
           </div>
           <p style={{ fontSize: 12, color: '#71717A', margin: '0 0 12px', lineHeight: 1.5 }}>
-            Pastikan baris header (baris pertama) berkas Excel atau CSV Anda memuat 4 nama kolom berikut:
+            Pastikan baris header (baris pertama) berkas Excel atau CSV memuat 4 nama kolom berikut:
           </p>
 
           <div style={{ borderTop: '1px solid #ECE6E0' }}>
@@ -507,23 +543,86 @@ export default function OfflineSalesImportView({
             )}
           </div>
         )}
+        </div>
+      </DashboardReveal>
+
+      {/* Kartu Ringkasan (Summary Metrics) Import Penjualan Offline */}
+      <div
+        className="offline-summary-metrics-grid grid grid-cols-1 md:grid-cols-3 gap-4 w-full"
+        style={{ width: '100%' }}
+      >
+        {[
+          {
+            label: 'Total Berkas Di-import',
+            value: `${summaryMetrics.totalBatches} berkas`,
+          },
+          {
+            label: 'Total Transaksi Offline',
+            value: `${summaryMetrics.totalTransactions} transaksi`,
+          },
+          {
+            label: 'Total Omzet Offline',
+            value: formatRupiah(summaryMetrics.totalOmzet),
+            accent: true,
+          },
+        ].map((metric, idx) => (
+          <DashboardReveal
+            key={metric.label}
+            delayMs={idx * 70}
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '18px 22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                letterSpacing: '0.05em',
+                textTransform: 'uppercase',
+                color: '#71717A',
+              }}
+            >
+              {metric.label}
+            </span>
+            <span
+              style={{
+                fontSize: 20,
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                color: metric.accent ? '#F37338' : '#141413',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {metric.value}
+            </span>
+          </DashboardReveal>
+        ))}
       </div>
 
       {/* Riwayat Batch yang Pernah Di-import */}
-      <div
-        className="dashboard-card"
-        style={{
-          backgroundColor: '#FFFFFF',
-          border: '1px solid #ECE6E0',
-          borderRadius: 16,
-          padding: '24px 28px',
-        }}
-      >
-        <h3 style={{ fontSize: 14, fontWeight: 700, color: '#141413', margin: '0 0 16px' }}>
+      <DashboardReveal delayMs={60}>
+        <div
+          className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #ECE6E0',
+            borderRadius: 16,
+            padding: '24px 28px',
+          }}
+        >
+        <h3 style={{ fontSize: 14, fontWeight: 600, color: '#141413', margin: '0 0 16px' }}>
           Riwayat Berkas yang Pernah Di-import
         </h3>
 
-        {offlineBatches.length === 0 ? (
+        {sortedBatches.length === 0 ? (
           <p style={{ fontSize: 13, color: '#71717A', margin: '20px 0', textAlign: 'center' }}>
             Belum ada berkas offline yang di-import.
           </p>
@@ -540,7 +639,7 @@ export default function OfflineSalesImportView({
                 </tr>
               </thead>
               <tbody>
-                {offlineBatches.map((batch) => (
+                {sortedBatches.map((batch) => (
                   <tr key={batch.batchId} style={{ borderBottom: '1px solid #ECE6E0' }}>
                     <td style={{ padding: '14px', fontWeight: 600, color: '#141413' }}>
                       {batch.fileName}
@@ -590,13 +689,14 @@ export default function OfflineSalesImportView({
             </table>
           </div>
         )}
-      </div>
+        </div>
+      </DashboardReveal>
 
       {/* Modal Konfirmasi Impor Penjualan Offline */}
       <ConfirmModal
         isOpen={isConfirmImportOpen && Boolean(previewRows && previewRows.length > 0)}
         title="Impor Data Penjualan Offline?"
-        description={`Anda akan menggabungkan ${previewRows?.length ?? 0} transaksi dari "${previewFileName}" senilai ${formatRupiah(previewTotalNominal)} ke data penjualan. Pastikan berkas ini belum pernah diimpor agar tidak terjadi duplikasi omzet.`}
+        description={`Sistem akan menggabungkan ${previewRows?.length ?? 0} transaksi dari "${previewFileName}" senilai ${formatRupiah(previewTotalNominal)} ke data penjualan. Pastikan berkas ini belum pernah diimpor agar tidak terjadi duplikasi omzet.`}
         confirmText="Ya, Impor Data"
         variant="primary"
         onConfirm={handleConfirmImport}

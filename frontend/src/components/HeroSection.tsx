@@ -48,9 +48,10 @@ export default function HeroSection() {
 
       <div className="hero-split-container" style={{ maxWidth: 1240, margin: '0 auto', position: 'relative', zIndex: 2 }}>
         {/* Left Column: Text & CTA Content */}
-        <div style={{ position: 'relative', zIndex: 2 }}>
+        <div style={{ position: 'relative', zIndex: 2, paddingLeft: 0, marginLeft: 0 }}>
           {/* Eyebrow */}
           <p
+            className="optical-eyebrow-left"
             style={{
               fontSize: '13px',
               fontWeight: 700,
@@ -58,6 +59,8 @@ export default function HeroSection() {
               textTransform: 'uppercase',
               lineHeight: 1,
               color: '#141413',
+              marginTop: 0,
+              marginRight: 0,
               marginBottom: 16,
             }}
           >
@@ -67,15 +70,17 @@ export default function HeroSection() {
           {/* Headline */}
           <RevealTitle
             as="h1"
-            className="hero-headline"
-            text="Press-On Nails Presisi,"
-            italicText="Dibuat Khusus untuk Jemarimu."
+            className="hero-headline optical-h1-left"
+            text="Premium Press-On Nails,"
+            italicText="Eksklusif untuk Jemarimu."
             style={{
               fontSize: 'clamp(34px, 4.4vw, 56px)',
               fontWeight: 600,
               lineHeight: 1.08,
               letterSpacing: '-0.03em',
               color: '#141413',
+              marginTop: 0,
+              marginRight: 0,
               marginBottom: 20,
               maxWidth: 580,
               textWrap: 'balance',
@@ -84,16 +89,20 @@ export default function HeroSection() {
 
           {/* Description */}
           <p
+            className="md:pl-[1px]"
             style={{
               fontSize: 17,
               fontWeight: 400,
               lineHeight: 1.55,
               color: '#141413',
               maxWidth: 520,
+              marginTop: 0,
+              marginRight: 0,
               marginBottom: 36,
+              marginLeft: 0,
             }}
           >
-            Ukur kukumu lewat foto, konsultasikan desain impianmu, dan checkout dengan aman melalui Shopee.
+            Dirancang dinail studio dengan detail lukis tangan yang awet dipakai berulang kali. Ukur kukumu lewat foto, konsultasikan desainmu, dan checkout aman melalui Shopee.
           </p>
 
           {/* CTA Buttons */}
@@ -103,6 +112,8 @@ export default function HeroSection() {
               gap: '16px',
               flexWrap: 'wrap',
               alignItems: 'center',
+              margin: 0,
+              padding: 0,
             }}
           >
             <button

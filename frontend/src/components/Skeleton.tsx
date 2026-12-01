@@ -9,9 +9,9 @@ export default function Skeleton({ className = '', style }: SkeletonProps) {
   return (
     <div
       aria-hidden="true"
-      className={`skeleton-shimmer ${className}`.trim()}
+      className={`warm-skeleton-block bg-[#ECE6E0]/80 animate-pulse ${className}`.trim()}
       style={{
-        borderRadius: 12,
+        borderRadius: 10,
         ...style,
       }}
     />

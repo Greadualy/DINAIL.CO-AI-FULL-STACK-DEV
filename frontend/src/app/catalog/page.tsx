@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -19,6 +19,8 @@ import {
 } from '@/data/catalogData';
 
 gsap.registerPlugin(ScrollTrigger);
+
+type DisplayFilterMode = 'hand' | 'case' | 'all';
 
 // PAGE COMPONENT
 
@@ -40,6 +42,7 @@ function getPaginationItems(currentPage: number, totalPages: number): Array<numb
 export default function CatalogPage() {
   const { currentUser, openModal } = useRole();
   const [activeCategory, setActiveCategory] = useState<MainCategory>('Semua');
+  const [displayMode, setDisplayMode] = useState<DisplayFilterMode>('hand');
   const [currentPage, setCurrentPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<CatalogDesignItem | null>(null);
   const [isTierDropdownOpen, setIsTierDropdownOpen] = useState(false);
@@ -99,9 +102,48 @@ export default function CatalogPage() {
     scrollToCatalogGridTop();
   };
 
-  const filteredDesigns = CATALOG_DESIGNS.filter(
-    (item) => activeCategory === 'Semua' || item.category === activeCategory
+  const handleDisplayModeChange = (mode: DisplayFilterMode) => {
+    if (mode === displayMode) return;
+    setDisplayMode(mode);
+    setCurrentPage(1);
+    triggerLoading();
+  };
+
+  const tierDesigns = useMemo(
+    () =>
+      CATALOG_DESIGNS.filter(
+        (item) => activeCategory === 'Semua' || item.category === activeCategory
+      ),
+    [activeCategory]
   );
+
+  const displayCounts = useMemo(() => {
+    let hand = 0;
+    let inCase = 0;
+    for (const item of tierDesigns) {
+      if (item.displayType === 'case') {
+        inCase += 1;
+      } else {
+        hand += 1;
+      }
+    }
+    return {
+      hand,
+      case: inCase,
+      all: tierDesigns.length,
+    };
+  }, [tierDesigns]);
+
+  const filteredDesigns = useMemo(() => {
+    const byMode =
+      displayMode === 'all'
+        ? [...tierDesigns]
+        : tierDesigns.filter((item) => item.displayType === displayMode);
+
+    // Urutkan konsisten: 'hand' Prioritas 1 -> 'hand' Prioritas 2 -> 'case'
+    byMode.sort((a, b) => a.sortPriority - b.sortPriority);
+    return byMode;
+  }, [tierDesigns, displayMode]);
 
   const totalItems = filteredDesigns.length;
   const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
@@ -122,7 +164,7 @@ export default function CatalogPage() {
       window.cancelAnimationFrame(rafId);
       clearTimeout(timer);
     };
-  }, [isLoading, activeCategory, safeCurrentPage]);
+  }, [isLoading, activeCategory, displayMode, safeCurrentPage]);
 
   const handlePageChange = (nextPage: number) => {
     if (nextPage < 1 || nextPage > totalPages || nextPage === safeCurrentPage) return;
@@ -157,57 +199,57 @@ export default function CatalogPage() {
       >
         <div style={{ maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
           <div className="catalog-header-intro">
-          {/* Eyebrow Label */}
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.04 }}
-            style={{
-              fontSize: '13px',
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              lineHeight: 1,
-              color: '#141413',
-              marginBottom: 16,
-            }}
-          >
-            KOLEKSI DESAIN
-          </motion.p>
+            {/* Eyebrow Label */}
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.04 }}
+              style={{
+                fontSize: '13px',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                lineHeight: 1,
+                color: '#141413',
+                marginBottom: 16,
+              }}
+            >
+              KOLEKSI DESAIN
+            </motion.p>
 
-          {/* Headline (H1) */}
-          <RevealTitle
-            as="h1"
-            text="Temukan Desain Kuku"
-            italicText="yang Mewakili Karaktermu."
-            style={{
-              fontSize: 'clamp(32px, 5vw, 56px)',
-              fontWeight: 600,
-              letterSpacing: '-0.03em',
-              lineHeight: 1.05,
-              color: '#141413',
-              maxWidth: 780,
-              margin: '0 auto 18px',
-              textWrap: 'balance',
-            }}
-          />
+            {/* Headline (H1) */}
+            <RevealTitle
+              as="h1"
+              text="Temukan Desain Kuku"
+              italicText="yang Mewakili Karaktermu."
+              style={{
+                fontSize: 'clamp(32px, 5vw, 56px)',
+                fontWeight: 600,
+                letterSpacing: '-0.03em',
+                lineHeight: 1.05,
+                color: '#141413',
+                maxWidth: 780,
+                margin: '0 auto 18px',
+                textWrap: 'balance',
+              }}
+            />
 
-          {/* Subtitle */}
-          <motion.p
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.16 }}
-            style={{
-              fontSize: 17,
-              fontWeight: 400,
-              lineHeight: 1.55,
-              color: '#141413',
-              maxWidth: 620,
-              margin: '0 auto 40px',
-            }}
-          >
-            Pilih inspirasi dari koleksi kami, atau bawa referensi desainmu sendiri saat sesi konsultasi.
-          </motion.p>
+            {/* Subtitle */}
+            <motion.p
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.16 }}
+              style={{
+                fontSize: 17,
+                fontWeight: 400,
+                lineHeight: 1.55,
+                color: '#141413',
+                maxWidth: 620,
+                margin: '0 auto 40px',
+              }}
+            >
+              Pilih inspirasi dari koleksi kami, atau bawa referensi desainmu sendiri saat sesi konsultasi.
+            </motion.p>
           </div>
 
           {/* 2A. MOBILE TIER DROPDOWN (< 640px) */}
@@ -383,31 +425,83 @@ export default function CatalogPage() {
           className="max-w-[1280px] mx-auto"
           style={{ maxWidth: 1280, margin: '0 auto', scrollMarginTop: 104 }}
         >
-          {/* Top Action Link Strip */}
+          {/* Top Toolbar: Display Mode Segmented Pill (Far Left) + Price List Link (Far Right) */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
-            className="flex justify-end"
+            className="catalog-top-toolbar w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6"
             style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              marginBottom: 20,
+              width: '100%',
+              marginBottom: 24,
             }}
           >
-            <Link
-              href="/pricelist"
+            {/* Segmented Pill Toggle: Di Tangan | Dalam Case | Semua */}
+            <div
+              role="tablist"
+              aria-label="Filter tampilan foto katalog"
+              className="inline-flex items-center rounded-full bg-[#ECE6E0]/60 p-1 self-start sm:self-auto max-w-full overflow-x-auto scrollbar-hidden shrink-0"
               style={{
-                fontSize: 13,
-                fontWeight: 600,
-                color: '#141413',
-                textDecoration: 'none',
-                borderBottom: '1.5px solid #F37338',
-                paddingBottom: 2,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: 4,
+                borderRadius: 9999,
+                backgroundColor: 'rgba(236, 230, 224, 0.65)',
+                border: '1px solid #E5DFD7',
+                flexShrink: 0,
               }}
             >
-              Lihat Detail Price List &amp; 9 Shape Kuku
+              {(
+                [
+                  { key: 'hand', label: `Di Tangan (${displayCounts.hand})` },
+                  { key: 'case', label: `Dalam Case (${displayCounts.case})` },
+                  { key: 'all', label: `Semua (${displayCounts.all})` },
+                ] as Array<{ key: DisplayFilterMode; label: string }>
+              ).map((opt) => {
+                const isSelected = displayMode === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => handleDisplayModeChange(opt.key)}
+                    className="text-xs rounded-full whitespace-nowrap"
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: 9999,
+                      border: 'none',
+                      backgroundColor: isSelected ? '#141413' : 'transparent',
+                      color: isSelected ? '#FFFFFF' : '#57534E',
+                      fontSize: 12,
+                      fontWeight: isSelected ? 600 : 500,
+                      fontStyle: 'normal',
+                      letterSpacing: '-0.01em',
+                      lineHeight: 1.35,
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      whiteSpace: 'nowrap',
+                      transition: 'background-color 0.2s ease, color 0.2s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) e.currentTarget.style.color = '#141413';
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) e.currentTarget.style.color = '#57534E';
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <Link
+              href="/pricelist"
+              className="catalog-pricelist-link group sm:ml-auto inline-flex items-center gap-1.5 underline underline-offset-4 decoration-[#F37338]/70 hover:text-[#F37338]"
+            >
+              <span>Lihat Detail Price List &amp; 9 Shape Kuku</span>
             </Link>
           </motion.div>
 
@@ -428,10 +522,10 @@ export default function CatalogPage() {
                   alignItems: 'stretch',
                 }}
               >
-                {Array.from({ length: ITEMS_PER_PAGE }).map((_, idx) => (
+                {Array.from({ length: Math.min(ITEMS_PER_PAGE, Math.max(1, totalItems)) }).map((_, idx) => (
                   <div
                     key={`cat-skel-${idx}`}
-                    className="catalog-skel-card"
+                    className="catalog-skel-card h-full flex flex-col w-full"
                     style={{
                       backgroundColor: '#FFFFFF',
                       borderRadius: '24px',
@@ -440,19 +534,21 @@ export default function CatalogPage() {
                       border: '1px solid #EBE6DF',
                       display: 'flex',
                       flexDirection: 'column',
+                      width: '100%',
                       height: '100%',
                     }}
                   >
                     <Skeleton
-                      className="rounded-3xl catalog-skel-img aspect-[4/5]"
+                      className="rounded-3xl catalog-skel-img aspect-[4/5] w-full overflow-hidden shrink-0"
                       style={{
                         width: '100%',
                         aspectRatio: '4 / 5',
                         borderRadius: '24px',
+                        flexShrink: 0,
                       }}
                     />
                     <div
-                      className="catalog-skel-body lg:p-3.5"
+                      className="catalog-skel-body lg:p-3.5 flex flex-col flex-1"
                       style={{
                         padding: '16px 8px 6px',
                         display: 'flex',
@@ -462,14 +558,14 @@ export default function CatalogPage() {
                       }}
                     >
                       <Skeleton style={{ width: '74%', height: 18, borderRadius: 8 }} />
-                      <Skeleton style={{ width: '100%', height: 38, borderRadius: 999, marginTop: 'auto' }} />
+                      <Skeleton className="mt-auto" style={{ width: '100%', height: 38, borderRadius: 999, marginTop: 'auto' }} />
                     </div>
                   </div>
                 ))}
               </motion.div>
             ) : (
               <motion.div
-                key={`catalog-grid-${activeCategory}-p${safeCurrentPage}`}
+                key={`catalog-grid-${activeCategory}-${displayMode}-p${safeCurrentPage}`}
                 className="catalog-cards-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -482,146 +578,164 @@ export default function CatalogPage() {
                   alignItems: 'stretch',
                 }}
               >
-                {paginatedDesigns.map((item, index) => (
-              <motion.div
-                key={`${activeCategory}-p${safeCurrentPage}-${item.id}`}
-                className="catalog-card-motion-wrap"
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.12 }}
-                transition={{
-                  duration: 0.65,
-                  ease: [0.22, 1, 0.36, 1],
-                  delay: (index % 4) * 0.075,
-                }}
-                style={{ display: 'flex', height: '100%', minWidth: 0 }}
-              >
-                <motion.article
-                  className="catalog-card"
-                  whileHover={{
-                    y: -4,
-                    boxShadow: '0px 20px 44px rgba(20, 20, 19, 0.09)',
-                    transition: { duration: 0.25, ease: 'easeOut' },
-                  }}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '32px',
-                    padding: '16px',
-                    boxShadow: '0px 12px 32px rgba(20, 20, 19, 0.05)',
-                    border: '1px solid #EBE6DF',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    width: '100%',
-                    height: '100%',
-                  }}
-                >
-                {/* Image Area (4:5 Portrait Ratio, radius 24px) */}
-                <div
-                  className="catalog-card-img aspect-[4/5] overflow-hidden"
-                  onClick={() => setPreviewItem(item)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setPreviewItem(item);
-                    }
-                  }}
-                  aria-label={`Lihat pratinjau ${item.name}`}
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    aspectRatio: '4 / 5',
-                    borderRadius: '24px',
-                    overflow: 'hidden',
-                    backgroundColor: '#F3F0EE',
-                    cursor: 'pointer',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Image
-                    src={item.img}
-                    alt={`${item.name} — ${item.category} Tier dinail.co`}
-                    fill
-                    className="object-cover"
-                    style={{
-                      objectFit: 'cover',
-                      objectPosition: item.imagePosition || 'center',
-                      transform: item.imageScale ? `scale(${item.imageScale})` : undefined,
-                      transition: 'transform 0.4s ease',
-                    }}
-                    sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 25vw"
-                  />
+                {paginatedDesigns.map((item, index) => {
+                  const focalPos = item.imagePosition || 'center';
+                  const baseScale = item.imageScale && item.imageScale !== 1 ? item.imageScale : 1;
 
-                  {/* Top-Left Badge: Nama Kategori */}
-                  <span
-                    className="catalog-card-badge-left lg:text-[11px] lg:px-2.5 lg:py-1"
-                    style={{
-                      position: 'absolute',
-                      top: 12,
-                      left: 12,
-                      backgroundColor: 'rgba(255, 255, 255, 0.94)',
-                      backdropFilter: 'blur(8px)',
-                      color: '#141413',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      padding: '5px 12px',
-                      borderRadius: '999px',
-                      letterSpacing: '0.02em',
-                      boxShadow: '0px 4px 12px rgba(20, 20, 19, 0.08)',
-                    }}
-                  >
-                    {item.category}
-                  </span>
-                </div>
+                  return (
+                    <motion.div
+                      key={`${activeCategory}-${displayMode}-p${safeCurrentPage}-${item.id}`}
+                      className="catalog-card-motion-wrap h-full flex"
+                      initial={{ opacity: 0, y: 24 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.12 }}
+                      transition={{
+                        duration: 0.65,
+                        ease: [0.22, 1, 0.36, 1],
+                        delay: (index % 4) * 0.075,
+                      }}
+                      style={{ display: 'flex', height: '100%', minWidth: 0 }}
+                    >
+                      <motion.article
+                        className="catalog-card group h-full flex flex-col w-full"
+                        whileHover={{
+                          y: -4,
+                          boxShadow: '0px 20px 44px rgba(20, 20, 19, 0.09)',
+                          transition: { duration: 0.25, ease: 'easeOut' },
+                        }}
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          borderRadius: '32px',
+                          padding: '16px',
+                          boxShadow: '0px 12px 32px rgba(20, 20, 19, 0.05)',
+                          border: '1px solid #EBE6DF',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          width: '100%',
+                          height: '100%',
+                        }}
+                      >
+                        {/* Image Area (4:5 Portrait Ratio, radius 24px) */}
+                        <div
+                          className="catalog-card-img aspect-[4/5] w-full overflow-hidden shrink-0"
+                          onClick={() => setPreviewItem(item)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setPreviewItem(item);
+                            }
+                          }}
+                          aria-label={`Lihat pratinjau ${item.name}`}
+                          style={{
+                            position: 'relative',
+                            width: '100%',
+                            aspectRatio: '4 / 5',
+                            borderRadius: '24px',
+                            overflow: 'hidden',
+                            backgroundColor: '#F3F0EE',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {/* Parent Hover Zoom Layer (terpisah dari base focal crop scale) */}
+                          <div
+                            className="catalog-card-hover-zoom group-hover:scale-105 transition-transform duration-500"
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              width: '100%',
+                              height: '100%',
+                            }}
+                          >
+                            <Image
+                              src={item.img}
+                              alt={`${item.name} — ${item.category} Tier dinail.co`}
+                              fill
+                              className="object-cover"
+                              style={{
+                                objectFit: 'cover',
+                                objectPosition: focalPos,
+                                transformOrigin: focalPos,
+                                transform: baseScale !== 1 ? `scale(${baseScale})` : undefined,
+                                filter: item.imageFilter,
+                              }}
+                              sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 25vw"
+                            />
+                          </div>
 
-                {/* Info di Bawah Gambar */}
-                <div
-                  className="catalog-card-body lg:p-3.5"
-                  style={{
-                    padding: '16px 8px 6px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
-                    flex: 1,
-                  }}
-                >
-                  {/* Nama Desain */}
-                  <h2
-                    className="catalog-card-title lg:text-[16px] font-semibold line-clamp-1"
-                    style={{
-                      fontSize: '18px',
-                      fontWeight: 600,
-                      letterSpacing: '-0.02em',
-                      lineHeight: 1.25,
-                      color: '#141413',
-                      marginBottom: 0,
-                    }}
-                  >
-                    {item.name}
-                  </h2>
+                          {/* Top-Left Badge: Nama Kategori */}
+                          <span
+                            className="catalog-card-badge-left lg:text-[11px] lg:px-2.5 lg:py-1"
+                            style={{
+                              position: 'absolute',
+                              top: 12,
+                              left: 12,
+                              zIndex: 2,
+                              backgroundColor: 'rgba(255, 255, 255, 0.94)',
+                              backdropFilter: 'blur(8px)',
+                              color: '#141413',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              padding: '5px 12px',
+                              borderRadius: '999px',
+                              letterSpacing: '0.02em',
+                              boxShadow: '0px 4px 12px rgba(20, 20, 19, 0.08)',
+                            }}
+                          >
+                            {item.category}
+                          </span>
+                        </div>
 
-                  {/* Full-width Action Button */}
-                  <Link
-                    href={buildConsultHref(item)}
-                    onClick={(e) => handleProtectedConsultClick(e, buildConsultHref(item))}
-                    className="btn-secondary catalog-card-cta lg:text-[13px] lg:py-2.5 whitespace-nowrap"
-                    style={{
-                      marginTop: 'auto',
-                      width: '100%',
-                      padding: '12px 16px',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      letterSpacing: '-0.01em',
-                    }}
-                  >
-                    <span className="cta-label-desktop">Konsultasi Desain</span>
-                    <span className="cta-label-mobile">Konsultasi</span>
-                  </Link>
-                </div>
-                </motion.article>
-              </motion.div>
-            ))}
+                        {/* Info di Bawah Gambar */}
+                        <div
+                          className="catalog-card-body lg:p-3.5 flex flex-col flex-1"
+                          style={{
+                            padding: '16px 8px 6px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 14,
+                            flex: 1,
+                          }}
+                        >
+                          {/* Nama Desain */}
+                          <h2
+                            className="catalog-card-title lg:text-[16px] font-semibold line-clamp-1"
+                            style={{
+                              fontSize: '18px',
+                              fontWeight: 600,
+                              letterSpacing: '-0.02em',
+                              lineHeight: 1.25,
+                              color: '#141413',
+                              marginBottom: 0,
+                            }}
+                          >
+                            {item.name}
+                          </h2>
+
+                          {/* Full-width Action Button */}
+                          <Link
+                            href={buildConsultHref(item)}
+                            onClick={(e) => handleProtectedConsultClick(e, buildConsultHref(item))}
+                            className="btn-secondary catalog-card-cta mt-auto w-full lg:text-[13px] lg:py-2.5 whitespace-nowrap"
+                            style={{
+                              marginTop: 'auto',
+                              width: '100%',
+                              padding: '12px 16px',
+                              fontSize: '13px',
+                              fontWeight: 600,
+                              letterSpacing: '-0.01em',
+                            }}
+                          >
+                            <span className="cta-label-desktop">Konsultasi Desain</span>
+                            <span className="cta-label-mobile">Konsultasi</span>
+                          </Link>
+                        </div>
+                      </motion.article>
+                    </motion.div>
+                  );
+                })}
               </motion.div>
             )}
           </AnimatePresence>
@@ -629,7 +743,7 @@ export default function CatalogPage() {
           {/* Pagination Controls (Ditampilkan jika totalPages > 1) */}
           {!isLoading && totalPages > 1 && (
             <motion.nav
-              key={`catalog-pagination-${activeCategory}-p${safeCurrentPage}`}
+              key={`catalog-pagination-${activeCategory}-${displayMode}-p${safeCurrentPage}`}
               aria-label="Navigasi halaman katalog"
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -756,8 +870,9 @@ export default function CatalogPage() {
               color: '#141413',
             }}
           >
-            <div style={{ maxWidth: 620 }}>
+            <div style={{ maxWidth: 620, paddingLeft: 0, marginLeft: 0 }}>
               <p
+                className="optical-eyebrow-left"
                 style={{
                   fontSize: '13px',
                   fontWeight: 700,
@@ -765,6 +880,8 @@ export default function CatalogPage() {
                   textTransform: 'uppercase',
                   lineHeight: 1,
                   color: '#141413',
+                  marginTop: 0,
+                  marginRight: 0,
                   marginBottom: 14,
                 }}
               >
@@ -772,6 +889,7 @@ export default function CatalogPage() {
               </p>
               <RevealTitle
                 as="h2"
+                className="optical-h2-left"
                 text="Bawa Foto Inspirasimu, Kami Wujudkan Presisi di Jarimu."
                 style={{
                   fontSize: 'clamp(22px, 3vw, 32px)',
@@ -779,10 +897,21 @@ export default function CatalogPage() {
                   letterSpacing: '-0.03em',
                   lineHeight: 1.1,
                   color: '#141413',
+                  marginTop: 0,
+                  marginRight: 0,
                   marginBottom: 12,
                 }}
               />
-              <p style={{ fontSize: 15, fontWeight: 400, color: '#141413', lineHeight: 1.55 }}>
+              <p
+                className="md:pl-[1px]"
+                style={{
+                  fontSize: 15,
+                  fontWeight: 400,
+                  color: '#141413',
+                  lineHeight: 1.55,
+                  margin: 0,
+                }}
+              >
                 Unggah gambar dari Pinterest atau sketsa kustommu di halaman konsultasi. Tim nail artist dinail.co akan merekomendasikan tier &amp; shape terbaik untukmu.
               </p>
             </div>
@@ -878,7 +1007,9 @@ export default function CatalogPage() {
                 style={{
                   objectFit: 'cover',
                   objectPosition: previewItem.imagePosition || 'center',
+                  transformOrigin: previewItem.imagePosition || 'center',
                   transform: previewItem.imageScale ? `scale(${previewItem.imageScale})` : undefined,
+                  filter: previewItem.imageFilter,
                 }}
                 sizes="520px"
               />

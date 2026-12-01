@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
+import { DINAIL_ASSETS } from '@/constants/assets';
 import { useRole } from '@/context/RoleContext';
 import OrderStatusView from '@/components/dashboard/OrderStatusView';
 import OfflineSalesImportView from '@/components/dashboard/OfflineSalesImportView';
@@ -43,8 +45,39 @@ export default function AdminDashboardPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+  const [isTabSwitching, setIsTabSwitching] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState<'idle' | 'loading' | 'done'>('idle');
   const refreshNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollDashboardToTop = useCallback(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth';
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior });
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }, []);
+
+  const handleSelectMenu = useCallback(
+    (nextMenu: AdminMenu) => {
+      scrollDashboardToTop();
+      if (nextMenu === activeMenu) return;
+      setActiveMenu(nextMenu);
+      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
+      setIsTabSwitching(true);
+      tabSwitchTimerRef.current = setTimeout(() => {
+        setIsTabSwitching(false);
+        tabSwitchTimerRef.current = null;
+      }, 270);
+    },
+    [activeMenu, scrollDashboardToTop]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -87,10 +120,11 @@ export default function AdminDashboardPage() {
       clearTimeout(hydrateTimer);
       clearTimeout(timer);
       if (refreshNoticeTimerRef.current) clearTimeout(refreshNoticeTimerRef.current);
+      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
     };
   }, [isAuthLoading, canAccessAdmin]);
 
-  const showOrderSkeleton = isLoadingOrders || isRefreshing;
+  const showViewSkeleton = isLoadingOrders || isRefreshing || isTabSwitching;
 
   const refreshData = useCallback(async () => {
     if (isRefreshing) return;
@@ -137,7 +171,7 @@ export default function AdminDashboardPage() {
   );
 
   const metrics = useMemo(() => {
-    const antrianCount = orders.filter((o) => normalizeOrderStatus(o.status) === 'Antrian').length;
+    const antrianCount = orders.filter((o) => normalizeOrderStatus(o.status) === 'menunggu').length;
     return { antrianCount };
   }, [orders]);
 
@@ -204,9 +238,31 @@ export default function AdminDashboardPage() {
         }}
       >
         {/* Brand / Logo Header */}
-        <div style={{ padding: '28px 20px 20px', borderBottom: '1px solid #ECE6E0' }}>
-          <div style={{ marginBottom: 6 }}>
-            <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>
+        <div style={{ padding: '24px 20px 18px', borderBottom: '1px solid #ECE6E0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                overflow: 'hidden',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '1px solid #ECE6E0',
+                backgroundColor: '#FAF8F5',
+              }}
+            >
+              <Image
+                src={DINAIL_ASSETS.logo}
+                alt="Logo dinail.co"
+                width={34}
+                height={34}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            </div>
+            <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: '-0.03em', color: '#141413' }}>
               dinail.co
             </span>
           </div>
@@ -232,7 +288,7 @@ export default function AdminDashboardPage() {
           {/* Menu 1 */}
           <button
             type="button"
-            onClick={() => setActiveMenu('orderan')}
+            onClick={() => handleSelectMenu('orderan')}
             style={{
               position: 'relative',
               display: 'flex',
@@ -291,7 +347,7 @@ export default function AdminDashboardPage() {
           {/* Menu 2 */}
           <button
             type="button"
-            onClick={() => setActiveMenu('import')}
+            onClick={() => handleSelectMenu('import')}
             style={{
               position: 'relative',
               display: 'flex',
@@ -332,12 +388,12 @@ export default function AdminDashboardPage() {
           </button>
         </nav>
 
-        {/* Footer Sidebar: Tombol Kembali ke Beranda */}
+        {/* Footer Sidebar: Tombol Kembali ke Beranda (Jarak aman bawah agar tidak tertutup floating indicator) */}
         <div
-          className="mt-auto"
+          className="mt-auto pb-14"
           style={{
             marginTop: 'auto',
-            padding: '14px 12px 20px',
+            padding: '14px 12px 56px',
             borderTop: '1px solid #ECE6E0',
             display: 'flex',
             flexDirection: 'column',
@@ -354,12 +410,20 @@ export default function AdminDashboardPage() {
               borderRadius: 8,
               fontSize: 13,
               fontWeight: 500,
-              color: '#6B6B6B',
+              color: '#52525B',
               textDecoration: 'none',
-              transition: 'color 0.15s ease',
+              transition: 'color 0.15s ease, background-color 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = '#141413';
+              e.currentTarget.style.backgroundColor = '#F8F5F2';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = '#52525B';
+              e.currentTarget.style.backgroundColor = 'transparent';
             }}
           >
-            <span style={{ color: '#71717A', flexShrink: 0, display: 'flex' }}>
+            <span style={{ color: 'currentColor', flexShrink: 0, display: 'flex' }}>
               <IconArrowLeft size={16} />
             </span>
             <span>Kembali ke Beranda</span>
@@ -416,8 +480,30 @@ export default function AdminDashboardPage() {
                 }}
               >
                 <div>
-                  <div style={{ marginBottom: 6 }}>
-                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>
+                    <div
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: '50%',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '1px solid #ECE6E0',
+                        backgroundColor: '#FAF8F5',
+                      }}
+                    >
+                      <Image
+                        src={DINAIL_ASSETS.logo}
+                        alt="Logo dinail.co"
+                        width={30}
+                        height={30}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    </div>
+                    <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
                   </div>
                   <span
                     style={{
@@ -463,7 +549,7 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveMenu('orderan');
+                    handleSelectMenu('orderan');
                     setMobileDrawerOpen(false);
                   }}
                   style={{
@@ -507,7 +593,7 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveMenu('import');
+                    handleSelectMenu('import');
                     setMobileDrawerOpen(false);
                   }}
                   style={{
@@ -535,7 +621,7 @@ export default function AdminDashboardPage() {
                 </button>
               </nav>
 
-              <div style={{ padding: '14px 12px 28px', borderTop: '1px solid #ECE6E0' }}>
+              <div className="pb-14" style={{ padding: '14px 12px 56px', borderTop: '1px solid #ECE6E0' }}>
                 <Link
                   href="/"
                   onClick={() => setMobileDrawerOpen(false)}
@@ -564,7 +650,8 @@ export default function AdminDashboardPage() {
 
       {/* ── 2. AREA KONTEN UTAMA ── */}
       <main
-        className="dashboard-main-scroll flex-1 min-w-0 lg:h-screen lg:overflow-y-auto"
+        ref={mainScrollRef}
+        className="dashboard-main-scroll scroll-smooth flex-1 min-w-0 lg:h-screen lg:overflow-y-auto"
         style={{ flex: 1, minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column', background: '#F8F5F2' }}
       >
         {/* Header Bar */}
@@ -715,19 +802,23 @@ export default function AdminDashboardPage() {
         </AnimatePresence>
 
         {/* Page Body */}
-        <div className="dashboard-body" style={{ flex: 1, padding: '28px 32px 60px', overflowY: 'auto' }}>
+        <div
+          ref={bodyScrollRef}
+          className="dashboard-body scroll-smooth"
+          style={{ flex: 1, padding: '24px 24px 60px', overflowY: 'auto' }}
+        >
           <AnimatePresence mode="wait">
             {activeMenu === 'orderan' && (
               <motion.div
                 key="admin-tab-orderan"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <OrderStatusView
                   orders={orders}
-                  isLoading={showOrderSkeleton}
+                  isLoading={showViewSkeleton}
                   onOrderSaved={handleOrderSaved}
                   onShowToast={showToast}
                   layoutIdPrefix="admin"
@@ -738,14 +829,15 @@ export default function AdminDashboardPage() {
             {activeMenu === 'import' && (
               <motion.div
                 key="admin-tab-import"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <OfflineSalesImportView
                   offlineSales={offlineSales}
                   offlineBatches={offlineBatches}
+                  isLoading={showViewSkeleton}
                   onOfflineDataChange={handleOfflineDataChange}
                   onShowToast={showToast}
                 />

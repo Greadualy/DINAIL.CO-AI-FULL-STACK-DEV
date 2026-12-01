@@ -1,10 +1,15 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
-import Skeleton from '@/components/Skeleton';
+import {
+  DashboardReveal,
+  WarmSkeleton,
+} from '@/components/dashboard/DashboardMotionSkeleton';
+import { DINAIL_ASSETS } from '@/constants/assets';
 import { useRole } from '@/context/RoleContext';
 import OrderStatusView from '@/components/dashboard/OrderStatusView';
 import OfflineSalesImportView from '@/components/dashboard/OfflineSalesImportView';
@@ -51,6 +56,8 @@ interface DailySeries {
 interface DesignTrend {
   name: string;
   score: number;    // 0-100
+  soldSets: number;
+  sharePct: number;
   delta: 'up' | 'down' | 'flat';
 }
 
@@ -236,11 +243,11 @@ function buildForecastSeries(): { date: string; actual: number | null; predicted
 }
 
 const DEMO_DESIGN_TRENDS: DesignTrend[] = [
-  { name: 'Glazed Donut', score: 92, delta: 'up' },
-  { name: 'Blush Chrome Gradient', score: 84, delta: 'up' },
-  { name: 'Milky French Classic', score: 76, delta: 'flat' },
-  { name: 'Jelly Nails Pastel', score: 68, delta: 'up' },
-  { name: 'Dark Floral Noir', score: 55, delta: 'down' },
+  { name: 'Glazed Donut', score: 92, soldSets: 26, sharePct: 28, delta: 'up' },
+  { name: 'Blush Chrome Gradient', score: 84, soldSets: 22, sharePct: 24, delta: 'up' },
+  { name: 'Milky French Classic', score: 76, soldSets: 18, sharePct: 19, delta: 'flat' },
+  { name: 'Jelly Nails Pastel', score: 68, soldSets: 15, sharePct: 16, delta: 'up' },
+  { name: 'Dark Floral Noir', score: 55, soldSets: 12, sharePct: 13, delta: 'down' },
 ];
 
 const DEMO_NAIL_SHAPES: NailShapeShare[] = [
@@ -288,26 +295,38 @@ function IconArrowLeft({ size = 16 }: { size?: number }) {
   );
 }
 
-function IconChevronUp({ size = 13 }: { size?: number }) {
+function IconArrowRight({ size = 14 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="18 15 12 9 6 15" />
-    </svg>
-  );
-}
-
-function IconChevronDown({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  );
-}
-
-function IconMinus({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <svg className="w-3.5 h-3.5" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <line x1="5" y1="12" x2="19" y2="12" />
+      <polyline points="12 5 19 12 12 19" />
+    </svg>
+  );
+}
+
+function IconTrendUpBadge({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+      <polyline points="16 7 22 7 22 13" />
+    </svg>
+  );
+}
+
+function IconTrendDownBadge({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="22 17 13.5 8.5 8.5 13.5 2 7" />
+      <polyline points="16 17 22 17 22 11" />
+    </svg>
+  );
+}
+
+function IconTrendFlatBadge({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="5" y1="12" x2="19" y2="12" />
+      <polyline points="14 7 19 12 14 17" />
     </svg>
   );
 }
@@ -361,6 +380,117 @@ function IconRepeat({ size = 15 }: { size?: number }) {
   );
 }
 
+// ─── Chart Scale & Monotone Curve Helpers ─────────────────────────────────────
+
+function computeNiceYScale(rawMax: number): { niceMax: number; ticks: number[] } {
+  if (!Number.isFinite(rawMax) || rawMax <= 0) {
+    return { niceMax: 150_000, ticks: [0, 50_000, 100_000, 150_000] };
+  }
+
+  const paddedMax = rawMax * 1.05;
+  const cleanSteps = [
+    10_000,
+    20_000,
+    25_000,
+    50_000,
+    100_000,
+    150_000,
+    200_000,
+    250_000,
+    500_000,
+    1_000_000,
+    2_000_000,
+    2_500_000,
+    5_000_000,
+    10_000_000,
+    25_000_000,
+  ];
+
+  for (const step of cleanSteps) {
+    const intervals = Math.max(3, Math.ceil(paddedMax / step));
+    if (intervals <= 4) {
+      const niceMax = step * intervals;
+      const ticks = Array.from({ length: intervals + 1 }, (_, idx) => idx * step);
+      return { niceMax, ticks };
+    }
+  }
+
+  const rawStep = paddedMax / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / mag;
+  const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  const step = mult * mag;
+  const intervals = Math.max(3, Math.ceil(paddedMax / step));
+  const niceMax = step * intervals;
+  const ticks = Array.from({ length: intervals + 1 }, (_, idx) => idx * step);
+  return { niceMax, ticks };
+}
+
+function formatAxisTick(val: number): string {
+  if (val === 0) return '0';
+  if (val >= 1_000_000) {
+    const m = val / 1_000_000;
+    return `${Number.isInteger(m) ? m : Number(m.toFixed(2))}M`;
+  }
+  if (val >= 1_000) {
+    return `${Math.round(val / 1_000)}K`;
+  }
+  return String(Math.round(val));
+}
+
+function buildMonotoneCubicPath(pts: { x: number; y: number }[], baselineY: number): string {
+  const n = pts.length;
+  if (n === 0) return '';
+  if (n === 1) return `M${pts[0].x.toFixed(2)},${pts[0].y.toFixed(2)}`;
+  if (n === 2) {
+    return `M${pts[0].x.toFixed(2)},${pts[0].y.toFixed(2)} L${pts[1].x.toFixed(2)},${pts[1].y.toFixed(2)}`;
+  }
+
+  const d: number[] = new Array(n - 1);
+  for (let k = 0; k < n - 1; k++) {
+    const dx = pts[k + 1].x - pts[k].x;
+    d[k] = dx !== 0 ? (pts[k + 1].y - pts[k].y) / dx : 0;
+  }
+
+  const m: number[] = new Array(n);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let k = 1; k < n - 1; k++) {
+    if (d[k - 1] * d[k] <= 0) {
+      m[k] = 0;
+    } else {
+      m[k] = (d[k - 1] + d[k]) / 2;
+    }
+  }
+
+  for (let k = 0; k < n - 1; k++) {
+    if (Math.abs(d[k]) < 1e-9) {
+      m[k] = 0;
+      m[k + 1] = 0;
+    } else {
+      const alpha = m[k] / d[k];
+      const beta = m[k + 1] / d[k];
+      const hypot = Math.hypot(alpha, beta);
+      if (hypot > 3) {
+        const tau = 3 / hypot;
+        m[k] = tau * alpha * d[k];
+        m[k + 1] = tau * beta * d[k];
+      }
+    }
+  }
+
+  let path = `M${pts[0].x.toFixed(2)},${pts[0].y.toFixed(2)}`;
+  for (let k = 0; k < n - 1; k++) {
+    const dx = (pts[k + 1].x - pts[k].x) / 3;
+    const cp1x = pts[k].x + dx;
+    const cp1y = Math.min(baselineY, pts[k].y + m[k] * dx);
+    const cp2x = pts[k + 1].x - dx;
+    const cp2y = Math.min(baselineY, pts[k + 1].y - m[k + 1] * dx);
+    path += ` C${cp1x.toFixed(2)},${cp1y.toFixed(2)} ${cp2x.toFixed(2)},${cp2y.toFixed(2)} ${pts[k + 1].x.toFixed(2)},${pts[k + 1].y.toFixed(2)}`;
+  }
+  return path;
+}
+
 // ─── SVG Chart Components ─────────────────────────────────────────────────────
 
 function AreaLineChart({
@@ -378,21 +508,27 @@ function AreaLineChart({
   const width = 600;
   const padL = 48;
   const padR = 28;
-  const padT = 10;
+  const padT = 12;
   const padB = 32;
   const chartW = width - padL - padR;
   const chartH = height - padT - padB;
+  const baselineY = padT + chartH;
   const n = series.length;
   if (n === 0) return null;
+
   const totalValues = series.flatMap((d) => [d.online, d.offline]);
-  const maxVal = Math.max(...totalValues, 1);
+  const rawMax = Math.max(...totalValues, 0);
+  const { niceMax, ticks } = computeNiceYScale(rawMax);
   const xOf = (i: number) => (n === 1 ? padL + chartW / 2 : padL + (i / (n - 1)) * chartW);
-  const yOf = (v: number) => padT + chartH - (v / maxVal) * chartH;
-  const onlinePath = series.map((d, i) => `${i === 0 ? 'M' : 'L'}${xOf(i)},${yOf(d.online)}`).join(' ');
-  const offlinePath = series.map((d, i) => `${i === 0 ? 'M' : 'L'}${xOf(i)},${yOf(d.offline)}`).join(' ');
-  const onlineArea = `${onlinePath} L${xOf(n - 1)},${padT + chartH} L${xOf(0)},${padT + chartH} Z`;
-  const offlineArea = `${offlinePath} L${xOf(n - 1)},${padT + chartH} L${xOf(0)},${padT + chartH} Z`;
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ val: maxVal * f, y: yOf(maxVal * f) }));
+  const yOf = (v: number) => baselineY - (Math.max(0, v) / niceMax) * chartH;
+
+  const onlinePts = series.map((d, i) => ({ x: xOf(i), y: yOf(d.online) }));
+  const offlinePts = series.map((d, i) => ({ x: xOf(i), y: yOf(d.offline) }));
+  const onlinePath = buildMonotoneCubicPath(onlinePts, baselineY);
+  const offlinePath = buildMonotoneCubicPath(offlinePts, baselineY);
+  const onlineArea = `${onlinePath} L${xOf(n - 1).toFixed(2)},${baselineY} L${xOf(0).toFixed(2)},${baselineY} Z`;
+  const offlineArea = `${offlinePath} L${xOf(n - 1).toFixed(2)},${baselineY} L${xOf(0).toFixed(2)},${baselineY} Z`;
+  const yTicks = ticks.map((val) => ({ val, y: yOf(val) }));
 
   // Hitung label sumbu X dengan interval rapi dan selalu menampilkan tanggal terakhir (hari ini)
   const xLabelIndices: number[] = [];
@@ -434,8 +570,8 @@ function AreaLineChart({
           {yTicks.map((t, i) => (
             <g key={i}>
               <line x1={padL} y1={t.y} x2={padL + chartW} y2={t.y} stroke="#EAE6E1" strokeWidth="1" />
-              <text x={padL - 6} y={t.y + 4} fontSize="9" fill="#9B978F" textAnchor="end">
-                {t.val >= 1000000 ? `${(t.val / 1000000).toFixed(1)}M` : t.val >= 1000 ? `${Math.round(t.val / 1000)}K` : t.val === 0 ? '0' : ''}
+              <text x={padL - 7} y={t.y + 3.5} fontSize="9.5" fontWeight="500" fill="#8A857D" textAnchor="end">
+                {formatAxisTick(t.val)}
               </text>
             </g>
           ))}
@@ -457,7 +593,8 @@ function AreaLineChart({
             d={offlinePath}
             fill="none"
             stroke={colorOffline}
-            strokeWidth="1.5"
+            strokeWidth="1.75"
+            strokeLinecap="round"
             strokeLinejoin="round"
             initial={{ pathLength: 0, opacity: 0 }}
             animate={{ pathLength: 1, opacity: 1 }}
@@ -467,25 +604,51 @@ function AreaLineChart({
             d={onlinePath}
             fill="none"
             stroke={colorOnline}
-            strokeWidth="1.75"
+            strokeWidth="1.85"
+            strokeLinecap="round"
             strokeLinejoin="round"
             initial={{ pathLength: 0, opacity: 0 }}
             animate={{ pathLength: 1, opacity: 1 }}
             transition={{ duration: 0.65, ease: 'easeOut' }}
           />
+          {/* Titik dot (r: 3) pada tanggal dengan nilai transaksi > 0 */}
+          {series.map((d, i) => (
+            <g key={`dots-${i}`}>
+              {d.offline > 0 && (
+                <circle
+                  cx={xOf(i)}
+                  cy={yOf(d.offline)}
+                  r={hoveredIdx === i ? 4 : 3}
+                  fill={colorOffline}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.25"
+                />
+              )}
+              {d.online > 0 && (
+                <circle
+                  cx={xOf(i)}
+                  cy={yOf(d.online)}
+                  r={hoveredIdx === i ? 4 : 3}
+                  fill={colorOnline}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.25"
+                />
+              )}
+            </g>
+          ))}
           {hoveredIdx !== null && activePoint && (
             <g>
               <line
                 x1={xOf(hoveredIdx)}
                 y1={padT}
                 x2={xOf(hoveredIdx)}
-                y2={padT + chartH}
+                y2={baselineY}
                 stroke="#D1CDC7"
                 strokeWidth="1"
                 strokeDasharray="3 3"
               />
-              <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.online)} r="3.5" fill={colorOnline} stroke="#FFFFFF" strokeWidth="1.5" />
-              <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.offline)} r="3.5" fill={colorOffline} stroke="#FFFFFF" strokeWidth="1.5" />
+              <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.online)} r="4" fill={colorOnline} stroke="#FFFFFF" strokeWidth="1.5" />
+              <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.offline)} r="4" fill={colorOffline} stroke="#FFFFFF" strokeWidth="1.5" />
             </g>
           )}
           {series.map((_, i) => {
@@ -506,42 +669,51 @@ function AreaLineChart({
             );
           })}
           {xLabels.map((l, i) => (
-            <text key={i} x={l.x} y={padT + chartH + 18} fontSize="9" fill="#9B978F" textAnchor="middle">{l.label}</text>
+            <text key={i} x={l.x} y={baselineY + 18} fontSize="9.5" fill="#8A857D" textAnchor="middle">{l.label}</text>
           ))}
         </svg>
 
         <AnimatePresence>
           {activePoint && hoveredIdx !== null && (
             <motion.div
-              key={`area-tip-${hoveredIdx}`}
-              initial={{ opacity: 0, scale: 0.95 }}
+              key="area-chart-tooltip"
+              className="owner-chart-tooltip"
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.12, ease: 'easeOut' }}
               style={{
                 position: 'absolute',
                 top: 6,
-                left: `${Math.min(72, Math.max(24, activeLeftPct))}%`,
-                transform: 'translateX(-50%)',
-                background: '#141413',
+                left: `${Math.min(76, Math.max(24, activeLeftPct))}%`,
+                x: '-50%',
+                backgroundColor: '#141413',
                 color: '#FFFFFF',
-                padding: '8px 12px',
-                borderRadius: 8,
-                fontSize: 11.5,
+                border: '1px solid #2C2B29',
+                padding: '9px 13px',
+                borderRadius: 10,
+                fontSize: 12,
                 pointerEvents: 'none',
-                boxShadow: '0 8px 20px rgba(20,20,19,0.2)',
-                zIndex: 10,
+                boxShadow: '0 10px 26px rgba(20, 20, 19, 0.28)',
+                zIndex: 20,
                 whiteSpace: 'nowrap',
+                minWidth: 156,
               }}
             >
-              <div style={{ fontWeight: 600, marginBottom: 4, color: '#D1CDC7' }}>{activePoint.date}</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14 }}>
-                <span style={{ color: '#E8E2DA' }}>Online</span>
-                <strong>{formatRupiah(activePoint.online)}</strong>
+              <div className="text-neutral-300 text-xs" style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 5, color: '#D4D4D8' }}>
+                {activePoint.date}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginTop: 2 }}>
-                <span style={{ color: '#F37338' }}>Offline</span>
-                <strong>{formatRupiah(activePoint.offline)}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+                <span style={{ fontSize: 11.5, color: '#E4E4E7' }}>Online</span>
+                <strong className="text-white font-semibold" style={{ color: '#FFFFFF', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatRupiah(activePoint.online)}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginTop: 3 }}>
+                <span style={{ fontSize: 11.5, color: '#FF8A50', fontWeight: 500 }}>Offline</span>
+                <strong className="text-white font-semibold" style={{ color: '#FFFFFF', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatRupiah(activePoint.offline)}
+                </strong>
               </div>
             </motion.div>
           )}
@@ -561,26 +733,44 @@ function ForecastChart({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const width = 600;
   const padL = 48;
-  const padR = 12;
-  const padT = 10;
+  const padR = 16;
+  const padT = 12;
   const padB = 32;
   const chartW = width - padL - padR;
   const chartH = height - padT - padB;
+  const baselineY = padT + chartH;
   const n = series.length;
   if (n === 0) return null;
+
   const allVals = series.flatMap((d) => [d.actual, d.predicted, d.lo, d.hi].filter((v): v is number => v !== null));
-  const maxVal = Math.max(...allVals, 1);
+  const rawMax = Math.max(...allVals, 0);
+  const { niceMax, ticks } = computeNiceYScale(rawMax);
   const xOf = (i: number) => (n === 1 ? padL + chartW / 2 : padL + (i / (n - 1)) * chartW);
-  const yOf = (v: number) => padT + chartH - (v / maxVal) * chartH;
-  const actualPts = series.filter((d) => d.actual !== null);
-  const predPts = series.filter((d) => d.predicted !== null);
+  const yOf = (v: number) => baselineY - (Math.max(0, v) / niceMax) * chartH;
+
+  const actualPts = series
+    .map((d, idx) => (d.actual !== null ? { x: xOf(idx), y: yOf(d.actual) } : null))
+    .filter((pt): pt is { x: number; y: number } => pt !== null);
+  const predEntries = series
+    .map((d, idx) => (d.predicted !== null ? { idx, d } : null))
+    .filter((item): item is { idx: number; d: (typeof series)[number] } => item !== null);
+
+  // Sambungkan titik aktual terakhir ke titik prediksi pertama agar transisi mulus
+  const lastActualIdx = series.findLastIndex((d) => d.actual !== null);
+  const predLinePts = [
+    ...(lastActualIdx >= 0 && series[lastActualIdx].actual !== null
+      ? [{ x: xOf(lastActualIdx), y: yOf(series[lastActualIdx].actual!) }]
+      : []),
+    ...predEntries.map(({ idx, d }) => ({ x: xOf(idx), y: yOf(d.predicted!) })),
+  ];
+
   const piIdx = series.findIndex((d) => d.predicted !== null);
-  const actualPath = actualPts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xOf(series.indexOf(d))},${yOf(d.actual!)}`).join(' ');
-  const predPath = predPts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xOf(series.indexOf(d))},${yOf(d.predicted!)}`).join(' ');
-  const bandTop = predPts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xOf(series.indexOf(d))},${yOf(d.hi!)}`).join(' ');
-  const bandBot = predPts.map((d) => `${xOf(series.indexOf(d))},${yOf(d.lo!)}`).reverse().join(' L');
-  const bandPath = `${bandTop} L${bandBot} Z`;
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ val: maxVal * f, y: yOf(maxVal * f) }));
+  const actualPath = buildMonotoneCubicPath(actualPts, baselineY);
+  const predPath = buildMonotoneCubicPath(predLinePts, baselineY);
+  const bandTop = predEntries.map(({ idx, d }, i) => `${i === 0 ? 'M' : 'L'}${xOf(idx).toFixed(2)},${yOf(d.hi!).toFixed(2)}`).join(' ');
+  const bandBot = predEntries.map(({ idx, d }) => `${xOf(idx).toFixed(2)},${yOf(d.lo!).toFixed(2)}`).reverse().join(' L');
+  const bandPath = predEntries.length > 0 ? `${bandTop} L${bandBot} Z` : '';
+  const yTicks = ticks.map((val) => ({ val, y: yOf(val) }));
   const xLabels: { label: string; x: number }[] = [];
   const step = Math.max(1, Math.floor(n / 7));
   for (let i = 0; i < n; i += step) {
@@ -596,26 +786,29 @@ function ForecastChart({
           {yTicks.map((t, i) => (
             <g key={i}>
               <line x1={padL} y1={t.y} x2={padL + chartW} y2={t.y} stroke="#EAE6E1" strokeWidth="1" />
-              <text x={padL - 6} y={t.y + 4} fontSize="9" fill="#9B978F" textAnchor="end">
-                {t.val >= 1000000 ? `${(t.val / 1000000).toFixed(1)}M` : t.val >= 1000 ? `${Math.round(t.val / 1000)}K` : ''}
+              <text x={padL - 7} y={t.y + 3.5} fontSize="9.5" fontWeight="500" fill="#8A857D" textAnchor="end">
+                {formatAxisTick(t.val)}
               </text>
             </g>
           ))}
           {piIdx > 0 && (
-            <rect x={xOf(piIdx - 0.5)} y={padT} width={chartW - xOf(piIdx - 0.5) + padL} height={chartH} fill="rgba(243,115,56,0.03)" />
+            <rect x={xOf(piIdx - 0.5)} y={padT} width={chartW - xOf(piIdx - 0.5) + padL} height={chartH} fill="rgba(243,115,56,0.035)" />
           )}
-          <motion.path
-            d={bandPath}
-            fill="rgba(243,115,56,0.08)"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.55, delay: 0.15, ease: 'easeOut' }}
-          />
+          {bandPath && (
+            <motion.path
+              d={bandPath}
+              fill="rgba(243,115,56,0.1)"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.55, delay: 0.15, ease: 'easeOut' }}
+            />
+          )}
           <motion.path
             d={actualPath}
             fill="none"
             stroke="#141413"
-            strokeWidth="1.75"
+            strokeWidth="1.85"
+            strokeLinecap="round"
             strokeLinejoin="round"
             initial={{ pathLength: 0, opacity: 0 }}
             animate={{ pathLength: 1, opacity: 1 }}
@@ -625,7 +818,8 @@ function ForecastChart({
             d={predPath}
             fill="none"
             stroke="#F37338"
-            strokeWidth="1.75"
+            strokeWidth="1.85"
+            strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray="5 3"
             initial={{ pathLength: 0, opacity: 0 }}
@@ -638,16 +832,16 @@ function ForecastChart({
                 x1={xOf(hoveredIdx)}
                 y1={padT}
                 x2={xOf(hoveredIdx)}
-                y2={padT + chartH}
+                y2={baselineY}
                 stroke="#D1CDC7"
                 strokeWidth="1"
                 strokeDasharray="3 3"
               />
               {activePoint.actual !== null && (
-                <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.actual)} r="3.5" fill="#141413" stroke="#FFFFFF" strokeWidth="1.5" />
+                <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.actual)} r="4" fill="#141413" stroke="#FFFFFF" strokeWidth="1.5" />
               )}
               {activePoint.predicted !== null && (
-                <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.predicted)} r="3.5" fill="#F37338" stroke="#FFFFFF" strokeWidth="1.5" />
+                <circle cx={xOf(hoveredIdx)} cy={yOf(activePoint.predicted)} r="4" fill="#F37338" stroke="#FFFFFF" strokeWidth="1.5" />
               )}
             </g>
           )}
@@ -669,49 +863,67 @@ function ForecastChart({
             );
           })}
           {xLabels.map((l, i) => (
-            <text key={i} x={l.x} y={padT + chartH + 18} fontSize="9" fill="#9B978F" textAnchor="middle">{l.label}</text>
+            <text key={i} x={l.x} y={baselineY + 18} fontSize="9.5" fill="#8A857D" textAnchor="middle">{l.label}</text>
           ))}
         </svg>
 
         <AnimatePresence>
           {activePoint && hoveredIdx !== null && (
             <motion.div
-              key={`fc-tip-${hoveredIdx}`}
-              initial={{ opacity: 0, scale: 0.95 }}
+              key="forecast-chart-tooltip"
+              className="owner-chart-tooltip"
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.12, ease: 'easeOut' }}
               style={{
                 position: 'absolute',
                 top: 6,
-                left: `${Math.min(72, Math.max(24, activeLeftPct))}%`,
-                transform: 'translateX(-50%)',
-                background: '#141413',
+                left: `${Math.min(74, Math.max(26, activeLeftPct))}%`,
+                x: '-50%',
+                backgroundColor: '#141413',
                 color: '#FFFFFF',
-                padding: '8px 12px',
-                borderRadius: 8,
-                fontSize: 11.5,
+                border: '1px solid #2C2B29',
+                padding: '9px 13px',
+                borderRadius: 10,
+                fontSize: 12,
                 pointerEvents: 'none',
-                boxShadow: '0 8px 20px rgba(20,20,19,0.2)',
-                zIndex: 10,
+                boxShadow: '0 10px 26px rgba(20, 20, 19, 0.28)',
+                zIndex: 20,
                 whiteSpace: 'nowrap',
+                minWidth: 168,
               }}
             >
-              <div style={{ fontWeight: 600, marginBottom: 4, color: '#D1CDC7' }}>{activePoint.date}</div>
+              <div className="text-neutral-300 text-xs" style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 5, color: '#D4D4D8' }}>
+                {activePoint.date}
+              </div>
               {activePoint.actual !== null && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14 }}>
-                  <span style={{ color: '#E8E2DA' }}>Aktual</span>
-                  <strong>{formatRupiah(activePoint.actual)}</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+                  <span style={{ fontSize: 11.5, color: '#E4E4E7' }}>Aktual</span>
+                  <strong className="text-white font-semibold" style={{ color: '#FFFFFF', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                    {formatRupiah(activePoint.actual)}
+                  </strong>
                 </div>
               )}
               {activePoint.predicted !== null && (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14 }}>
-                    <span style={{ color: '#F37338' }}>Prediksi</span>
-                    <strong>{formatRupiah(activePoint.predicted)}</strong>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+                    <span style={{ fontSize: 11.5, color: '#FF8A50', fontWeight: 600 }}>Prediksi</span>
+                    <strong className="text-white font-semibold" style={{ color: '#FFFFFF', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                      {formatRupiah(activePoint.predicted)}
+                    </strong>
                   </div>
                   {activePoint.lo !== null && activePoint.hi !== null && (
-                    <div style={{ fontSize: 10.5, color: '#A8A39B', marginTop: 2 }}>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: '#D4D4D8',
+                        marginTop: 4,
+                        paddingTop: 4,
+                        borderTop: '1px solid rgba(255, 255, 255, 0.14)',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
                       Rentang: {formatRupiah(activePoint.lo)} – {formatRupiah(activePoint.hi)}
                     </div>
                   )}
@@ -738,10 +950,41 @@ export default function OwnerDashboardPage() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isTabSwitching, setIsTabSwitching] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState<'idle' | 'loading' | 'done'>('idle');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollDashboardToTop = useCallback(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth';
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior });
+    mainScrollRef.current?.scrollTo({ top: 0, behavior });
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }, []);
+
+  const handleSelectMenu = useCallback(
+    (nextMenu: OwnerMenu) => {
+      scrollDashboardToTop();
+      if (nextMenu === activeMenu) return;
+      setActiveMenu(nextMenu);
+      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
+      setIsTabSwitching(true);
+      tabSwitchTimerRef.current = setTimeout(() => {
+        setIsTabSwitching(false);
+        tabSwitchTimerRef.current = null;
+      }, 270);
+    },
+    [activeMenu, scrollDashboardToTop]
+  );
 
   // SSR-safe state hydrated from localStorage + backend API after mount
   const [consultations, setConsultations] = useState<AdminOrder[]>([]);
@@ -790,6 +1033,7 @@ export default function OwnerDashboardPage() {
       clearTimeout(hydrateTimer);
       if (loadingTimerRef.current) clearTimeout(loadingTimerRef.current);
       if (refreshNoticeTimerRef.current) clearTimeout(refreshNoticeTimerRef.current);
+      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
     };
   }, [isAuthLoading, canAccessOwner]);
 
@@ -852,7 +1096,7 @@ export default function OwnerDashboardPage() {
   );
 
   const antrianCount = useMemo(
-    () => consultations.filter((o) => normalizeOrderStatus(o.status) === 'Antrian').length,
+    () => consultations.filter((o) => normalizeOrderStatus(o.status) === 'menunggu').length,
     [consultations]
   );
 
@@ -1155,22 +1399,48 @@ export default function OwnerDashboardPage() {
           overflowY: 'auto',
         }}
       >
-        {/* Brand */}
-        <div style={{ padding: '28px 20px 20px', borderBottom: '1px solid #EAE6E1' }}>
-          <div style={{ marginBottom: 6 }}>
-            <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
+        {/* Brand / Logo Header (Selaras dengan Admin Panel) */}
+        <div style={{ padding: '24px 20px 18px', borderBottom: '1px solid #ECE6E0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                overflow: 'hidden',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '1px solid #ECE6E0',
+                backgroundColor: '#FAF8F5',
+              }}
+            >
+              <Image
+                src={DINAIL_ASSETS.logo}
+                alt="Logo dinail.co"
+                width={34}
+                height={34}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            </div>
+            <span style={{ fontSize: 19, fontWeight: 600, letterSpacing: '-0.03em', color: '#141413' }}>
+              dinail.co
+            </span>
           </div>
-          <span style={{
-            display: 'inline-block',
-            fontSize: 10,
-            fontWeight: 600,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            color: '#F37338',
-            background: 'rgba(243,115,56,0.08)',
-            padding: '3px 8px',
-            borderRadius: 4,
-          }}>
+          <span
+            style={{
+              display: 'inline-block',
+              fontSize: 10,
+              fontWeight: 600,
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              color: '#F37338',
+              backgroundColor: 'rgba(243, 115, 56, 0.08)',
+              padding: '3px 8px',
+              borderRadius: 4,
+            }}
+          >
             Owner Panel
           </span>
         </div>
@@ -1196,7 +1466,7 @@ export default function OwnerDashboardPage() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setActiveMenu(item.key)}
+                onClick={() => handleSelectMenu(item.key)}
                 style={{
                   ...sidebarItemBase,
                   position: 'relative',
@@ -1247,7 +1517,7 @@ export default function OwnerDashboardPage() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setActiveMenu(item.key)}
+                onClick={() => handleSelectMenu(item.key)}
                 style={{
                   ...sidebarItemBase,
                   position: 'relative',
@@ -1294,13 +1564,13 @@ export default function OwnerDashboardPage() {
           })}
         </nav>
 
-        {/* Footer links: Hanya Kembali ke Beranda */}
+        {/* Footer Sidebar: Tombol Kembali ke Beranda (Jarak aman bawah agar tidak tertutup floating indicator) */}
         <div
-          className="mt-auto"
+          className="mt-auto pb-14"
           style={{
             marginTop: 'auto',
-            padding: '14px 12px 20px',
-            borderTop: '1px solid #EAE6E1',
+            padding: '14px 12px 56px',
+            borderTop: '1px solid #ECE6E0',
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
@@ -1308,9 +1578,26 @@ export default function OwnerDashboardPage() {
         >
           <Link
             href="/"
-            style={{ ...sidebarItemBase, color: '#6B6760', textDecoration: 'none', fontSize: 13, display: 'flex' }}
+            style={{
+              ...sidebarItemBase,
+              color: '#52525B',
+              textDecoration: 'none',
+              fontSize: 13,
+              display: 'flex',
+              transition: 'color 0.15s ease, background-color 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = '#141413';
+              e.currentTarget.style.backgroundColor = '#F8F5F2';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = '#52525B';
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
           >
-            <span style={{ color: '#9B978F', flexShrink: 0, display: 'flex' }}><IconArrowLeft /></span>
+            <span style={{ color: 'currentColor', flexShrink: 0, display: 'flex' }}>
+              <IconArrowLeft size={16} />
+            </span>
             <span>Kembali ke Beranda</span>
           </Link>
         </div>
@@ -1365,8 +1652,30 @@ export default function OwnerDashboardPage() {
                 }}
               >
                 <div>
-                  <div style={{ marginBottom: 6 }}>
-                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>
+                    <div
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: '50%',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '1px solid #ECE6E0',
+                        backgroundColor: '#FAF8F5',
+                      }}
+                    >
+                      <Image
+                        src={DINAIL_ASSETS.logo}
+                        alt="Logo dinail.co"
+                        width={30}
+                        height={30}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    </div>
+                    <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
                   </div>
                   <span style={{
                     display: 'inline-block',
@@ -1379,7 +1688,7 @@ export default function OwnerDashboardPage() {
                     padding: '3px 8px',
                     borderRadius: 4,
                   }}>
-                    Owner Executive Panel
+                    Owner Panel
                   </span>
                 </div>
                 <button
@@ -1427,7 +1736,7 @@ export default function OwnerDashboardPage() {
                       key={item.key}
                       type="button"
                       onClick={() => {
-                        setActiveMenu(item.key);
+                        handleSelectMenu(item.key);
                         setMobileDrawerOpen(false);
                       }}
                       style={{
@@ -1467,7 +1776,7 @@ export default function OwnerDashboardPage() {
                       key={item.key}
                       type="button"
                       onClick={() => {
-                        setActiveMenu(item.key);
+                        handleSelectMenu(item.key);
                         setMobileDrawerOpen(false);
                       }}
                       style={{
@@ -1500,13 +1809,13 @@ export default function OwnerDashboardPage() {
                 })}
               </nav>
 
-              <div style={{ padding: '14px 12px 28px', borderTop: '1px solid #EAE6E1', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div className="pb-14" style={{ padding: '14px 12px 56px', borderTop: '1px solid #ECE6E0', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <Link
                   href="/"
                   onClick={() => setMobileDrawerOpen(false)}
-                  style={{ ...sidebarItemBase, color: '#6B6760', textDecoration: 'none', fontSize: 13, display: 'flex' }}
+                  style={{ ...sidebarItemBase, color: '#52525B', textDecoration: 'none', fontSize: 13, display: 'flex' }}
                 >
-                  <span style={{ color: '#9B978F', flexShrink: 0, display: 'flex' }}><IconArrowLeft /></span>
+                  <span style={{ color: '#71717A', flexShrink: 0, display: 'flex' }}><IconArrowLeft size={16} /></span>
                   <span>Kembali ke Beranda</span>
                 </Link>
               </div>
@@ -1517,7 +1826,8 @@ export default function OwnerDashboardPage() {
 
       {/* ── Main Content ── */}
       <main
-        className="dashboard-main-scroll flex-1 min-w-0 lg:h-screen lg:overflow-y-auto"
+        ref={mainScrollRef}
+        className="dashboard-main-scroll scroll-smooth flex-1 min-w-0 lg:h-screen lg:overflow-y-auto"
         style={{ flex: 1, minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column' }}
       >
         {/* Header (Ringkas & Sticky di Mobile < 1024px, Utuh di Desktop >= 1024px) */}
@@ -1606,8 +1916,58 @@ export default function OwnerDashboardPage() {
                 <span>{isRefreshing ? 'Memperbarui...' : 'Muat Ulang'}</span>
               </button>
             </div>
+          ) : activeMenu === 'insight' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flexShrink: 0 }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '6px 14px',
+                  borderRadius: 9999,
+                  backgroundColor: '#FAF8F5',
+                  border: '1px solid #ECE6E0',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: '#52525B',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span style={{ color: '#F37338', display: 'inline-flex', alignItems: 'center' }}>
+                  <IconClock size={13} />
+                </span>
+                <span>Periode Analisis: 30 Hari Terakhir</span>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary admin-refresh-btn"
+                onClick={refreshData}
+                disabled={isRefreshing}
+                title="Muat Ulang Data"
+                style={{
+                  padding: '6px 14px',
+                  fontSize: 12,
+                  fontWeight: 500,
+                  fontFamily: 'inherit',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span
+                  className={isRefreshing ? 'animate-spin' : undefined}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    animation: isRefreshing ? 'spin 0.7s linear infinite' : undefined,
+                  }}
+                >
+                  <IconRefresh size={13} />
+                </span>
+                <span>{isRefreshing ? 'Memperbarui...' : 'Muat Ulang'}</span>
+              </button>
+            </div>
           ) : (
-            <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: 'auto' }}>
               {/* Dropdown Filter Periode (Khusus Mobile & Tablet < 1024px) */}
               <div
                 className="block lg:hidden owner-range-dropdown-mobile relative w-full"
@@ -1702,7 +2062,35 @@ export default function OwnerDashboardPage() {
                   );
                 })}
               </div>
-            </>
+
+              <button
+                type="button"
+                className="btn-secondary admin-refresh-btn"
+                onClick={refreshData}
+                disabled={isRefreshing}
+                title="Muat Ulang Data"
+                style={{
+                  padding: '6px 14px',
+                  fontSize: 12,
+                  fontWeight: 500,
+                  fontFamily: 'inherit',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span
+                  className={isRefreshing ? 'animate-spin' : undefined}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    animation: isRefreshing ? 'spin 0.7s linear infinite' : undefined,
+                  }}
+                >
+                  <IconRefresh size={13} />
+                </span>
+                <span>{isRefreshing ? 'Memperbarui...' : 'Muat Ulang'}</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -1772,23 +2160,27 @@ export default function OwnerDashboardPage() {
         </AnimatePresence>
 
         {/* Page body */}
-        <div className="dashboard-body" style={{ flex: 1, padding: '28px 32px 60px', overflowY: 'auto' }}>
+        <div
+          ref={bodyScrollRef}
+          className="dashboard-body scroll-smooth"
+          style={{ flex: 1, padding: '24px 24px 60px', overflowY: 'auto' }}
+        >
           <AnimatePresence mode="wait">
             {activeMenu === 'penjualan' && (
               <motion.div
                 key="owner-tab-penjualan"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <PenjualanTab
                   kpi={kpi}
                   dailySeries={dailySeries}
                   transactions={recentTransactions}
                   timeRange={timeRange}
-                  isLoading={isLoading}
-                  onNavigateToOrders={() => setActiveMenu('orderan')}
+                  isLoading={isLoading || isRefreshing || isTabSwitching}
+                  onNavigateToOrders={() => handleSelectMenu('orderan')}
                 />
               </motion.div>
             )}
@@ -1796,26 +2188,29 @@ export default function OwnerDashboardPage() {
             {activeMenu === 'insight' && (
               <motion.div
                 key="owner-tab-insight"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
-                <InsightTab forecastSeries={forecastSeries} isLoading={isLoading} />
+                <InsightTab
+                  forecastSeries={forecastSeries}
+                  isLoading={isLoading || isRefreshing || isTabSwitching}
+                />
               </motion.div>
             )}
 
             {activeMenu === 'orderan' && (
               <motion.div
                 key="owner-tab-orderan"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <OrderStatusView
                   orders={consultations}
-                  isLoading={isLoading || isRefreshing}
+                  isLoading={isLoading || isRefreshing || isTabSwitching}
                   onOrderSaved={handleOrderSaved}
                   onShowToast={showToast}
                   layoutIdPrefix="owner"
@@ -1826,14 +2221,15 @@ export default function OwnerDashboardPage() {
             {activeMenu === 'import' && (
               <motion.div
                 key="owner-tab-import"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 <OfflineSalesImportView
                   offlineSales={offlineSales}
                   offlineBatches={offlineBatches}
+                  isLoading={isLoading || isRefreshing || isTabSwitching}
                   onOfflineDataChange={handleOfflineDataChange}
                   onShowToast={showToast}
                 />
@@ -1956,17 +2352,18 @@ function PenjualanTab({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
           style={{ display: 'flex', flexDirection: 'column', gap: 32 }}
           aria-busy="true"
           aria-label="Memuat data penjualan"
         >
-          {/* KPI Strip Skeleton (4 Metrik) */}
+          {/* KPI Strip Skeleton (4 Metrik — Zero Layout Shift) */}
           <div
-            className="owner-kpi-grid"
+            className="owner-kpi-grid bg-white border border-[#ECE6E0] rounded-2xl"
             style={{
               background: '#FFFFFF',
-              borderRadius: 10,
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
               display: 'grid',
               gridTemplateColumns: 'repeat(4, 1fr)',
             }}
@@ -1976,38 +2373,53 @@ function PenjualanTab({
                 key={`kpi-skel-${idx}`}
                 style={{
                   padding: '22px 24px',
-                  borderRight: idx < 3 ? '1px solid #EAE6E1' : 'none',
+                  borderRight: idx < 3 ? '1px solid #ECE6E0' : 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,
                 }}
               >
-                <Skeleton style={{ width: '58%', height: 11, borderRadius: 5 }} />
-                <Skeleton style={{ width: '76%', height: 24, borderRadius: 7 }} />
-                <Skeleton style={{ width: '64%', height: 11, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: '58%', height: 11, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: '76%', height: 26, borderRadius: 7 }} />
+                <WarmSkeleton style={{ width: '64%', height: 11, borderRadius: 5 }} />
               </div>
             ))}
           </div>
 
-          {/* Grafik Penjualan Skeleton */}
-          <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px 24px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+          {/* Grafik Tren Penjualan Harian Skeleton (h-[280px]) */}
+          <div
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl h-[280px]"
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '24px 24px 16px',
+              minHeight: 280,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <Skeleton style={{ width: 170, height: 15, borderRadius: 6 }} />
-                <Skeleton style={{ width: 230, height: 11, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 172, height: 15, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 236, height: 11, borderRadius: 5 }} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <Skeleton style={{ width: 64, height: 12, borderRadius: 6 }} />
-                <Skeleton style={{ width: 64, height: 12, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 64, height: 12, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 64, height: 12, borderRadius: 5 }} />
               </div>
             </div>
-            <Skeleton style={{ width: '100%', height: 200, borderRadius: 10 }} />
+            <WarmSkeleton style={{ width: '100%', height: 200, borderRadius: 12 }} />
           </div>
 
           {/* 2-Col Charts Skeleton */}
           <div className="owner-two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-            <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-              <Skeleton style={{ width: 190, height: 15, borderRadius: 6, marginBottom: 20 }} />
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
+              <WarmSkeleton style={{ width: 192, height: 15, borderRadius: 6, marginBottom: 20 }} />
               <div
                 style={{
                   display: 'grid',
@@ -2016,32 +2428,35 @@ function PenjualanTab({
                   alignItems: 'flex-end',
                   height: 150,
                   padding: '12px 16px 0',
-                  borderBottom: '1px solid #EAE6E1',
+                  borderBottom: '1px solid #ECE6E0',
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <Skeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 64, height: 96, borderRadius: '6px 6px 0 0' }} />
+                  <WarmSkeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 64, height: 96, borderRadius: '6px 6px 0 0' }} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                  <Skeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 64, height: 58, borderRadius: '6px 6px 0 0' }} />
+                  <WarmSkeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 64, height: 58, borderRadius: '6px 6px 0 0' }} />
                 </div>
               </div>
-              <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid #EAE6E1', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid #ECE6E0', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Skeleton style={{ width: 135, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 136, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 34, height: 12, borderRadius: 5 }} />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Skeleton style={{ width: 118, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 32, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 118, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 34, height: 12, borderRadius: 5 }} />
                 </div>
               </div>
             </div>
 
-            <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-              <Skeleton style={{ width: 175, height: 15, borderRadius: 6, marginBottom: 20 }} />
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
+              <WarmSkeleton style={{ width: 176, height: 15, borderRadius: 6, marginBottom: 20 }} />
               <div
                 style={{
                   display: 'grid',
@@ -2050,27 +2465,27 @@ function PenjualanTab({
                   alignItems: 'flex-end',
                   height: 180,
                   padding: '16px 6px 0',
-                  borderBottom: '1px solid #EAE6E1',
+                  borderBottom: '1px solid #ECE6E0',
                 }}
               >
                 {[118, 86, 68, 52, 38].map((h, idx) => (
                   <div key={`shape-skel-${idx}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                    <Skeleton style={{ width: 26, height: 11, borderRadius: 5 }} />
-                    <Skeleton style={{ width: 34, height: h, borderRadius: '5px 5px 0 0' }} />
+                    <WarmSkeleton style={{ width: 26, height: 11, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: 34, height: h, borderRadius: '5px 5px 0 0' }} />
                   </div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, padding: '12px 6px 0' }}>
                 {[0, 1, 2, 3, 4].map((idx) => (
-                  <Skeleton key={`shape-lbl-${idx}`} style={{ width: '80%', height: 12, borderRadius: 5, margin: '0 auto' }} />
+                  <WarmSkeleton key={`shape-lbl-${idx}`} style={{ width: '80%', height: 12, borderRadius: 5, margin: '0 auto' }} />
                 ))}
               </div>
             </div>
           </div>
 
-          {/* Recent Transactions Skeleton */}
+          {/* Recent Transactions Skeleton (5 Baris Tabel) */}
           <div
-            className="bg-white border border-[#ECE6E0] rounded-2xl"
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
             style={{
               background: '#FFFFFF',
               border: '1px solid #ECE6E0',
@@ -2080,32 +2495,35 @@ function PenjualanTab({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <Skeleton style={{ width: 150, height: 15, borderRadius: 6 }} />
-                <Skeleton style={{ width: 220, height: 11, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 154, height: 15, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 228, height: 11, borderRadius: 5 }} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Skeleton style={{ width: 168, height: 30, borderRadius: 9999 }} />
-                <Skeleton style={{ width: 128, height: 14, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 172, height: 30, borderRadius: 9999 }} />
+                <WarmSkeleton style={{ width: 138, height: 14, borderRadius: 6 }} />
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {[0, 1, 2, 3].map((idx) => (
+              {[0, 1, 2, 3, 4].map((idx) => (
                 <div
                   key={`tx-skel-${idx}`}
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '1fr 1.6fr 1.6fr 0.8fr 1fr',
                     gap: 16,
-                    paddingBottom: 14,
-                    borderBottom: idx < 3 ? '1px solid #F1ECE6' : 'none',
+                    paddingBottom: idx < 4 ? 14 : 0,
+                    borderBottom: idx < 4 ? '1px solid #F1ECE6' : 'none',
                     alignItems: 'center',
                   }}
                 >
-                  <Skeleton style={{ width: 78, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 120, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 130, height: 12, borderRadius: 5 }} />
-                  <Skeleton style={{ width: 58, height: 22, borderRadius: 9999 }} />
-                  <Skeleton style={{ width: 84, height: 12, borderRadius: 5, marginLeft: 'auto' }} />
+                  <WarmSkeleton style={{ width: 82, height: 12, borderRadius: 5 }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <WarmSkeleton style={{ width: 124, height: 13, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: 96, height: 10, borderRadius: 4 }} />
+                  </div>
+                  <WarmSkeleton style={{ width: 136, height: 12, borderRadius: 5 }} />
+                  <WarmSkeleton style={{ width: 62, height: 22, borderRadius: 9999 }} />
+                  <WarmSkeleton style={{ width: 88, height: 13, borderRadius: 5, marginLeft: 'auto' }} />
                 </div>
               ))}
             </div>
@@ -2117,29 +2535,28 @@ function PenjualanTab({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
           style={{ display: 'flex', flexDirection: 'column', gap: 32 }}
         >
-          {/* KPI Strip */}
+          {/* KPI Strip (4 Kartu Sebaris dengan Stagger 70ms) */}
           <div
-            className="owner-kpi-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+            className="owner-kpi-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 bg-white border border-[#ECE6E0] rounded-2xl"
             style={{
               background: '#FFFFFF',
-              borderRadius: 10,
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
               display: 'grid',
               gridTemplateColumns: 'repeat(4, 1fr)',
             }}
           >
             {kpiItems.map((item, i) => (
-              <motion.div
+              <DashboardReveal
                 key={item.label}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, ease: 'easeOut', delay: i * 0.05 }}
+                delayMs={i * 70}
                 className="p-3.5 sm:p-5"
                 style={{
                   padding: '22px 24px',
-                  borderRight: i < kpiItems.length - 1 ? '1px solid #EAE6E1' : 'none',
+                  borderRight: i < kpiItems.length - 1 ? '1px solid #ECE6E0' : 'none',
                 }}
               >
                 <p className="owner-kpi-label" style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#9B978F', margin: '0 0 8px' }}>
@@ -2159,35 +2576,44 @@ function PenjualanTab({
                   </motion.p>
                 </AnimatePresence>
                 <p className="owner-kpi-sub" style={{ fontSize: 11.5, color: item.subColor, margin: 0 }}>{item.sub}</p>
-              </motion.div>
+              </DashboardReveal>
             ))}
           </div>
 
           {/* Trend Chart */}
-          <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px 24px 16px' }}>
-            <div className="owner-chart-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-              <div>
-                <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>Tren Penjualan Harian</h2>
-                <p style={{ fontSize: 11.5, color: '#9B978F', margin: '2px 0 0' }}>Nominal penjualan per hari (Online + Offline)</p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 20, height: 2, background: '#141413', display: 'inline-block', borderRadius: 1 }} />
-                  <span style={{ fontSize: 11.5, color: '#6B6760' }}>Online</span>
+          <DashboardReveal delayMs={60}>
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px 24px 16px' }}
+            >
+              <div className="owner-chart-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+                <div>
+                  <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>Tren Penjualan Harian</h2>
+                  <p style={{ fontSize: 11.5, color: '#9B978F', margin: '2px 0 0' }}>Nominal penjualan per hari (Online + Offline)</p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 20, height: 2, background: '#F37338', display: 'inline-block', borderRadius: 1 }} />
-                  <span style={{ fontSize: 11.5, color: '#6B6760' }}>Offline</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ width: 20, height: 2, background: '#141413', display: 'inline-block', borderRadius: 1 }} />
+                    <span style={{ fontSize: 11.5, color: '#6B6760' }}>Online</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ width: 20, height: 2, background: '#F37338', display: 'inline-block', borderRadius: 1 }} />
+                    <span style={{ fontSize: 11.5, color: '#6B6760' }}>Offline</span>
+                  </div>
                 </div>
               </div>
+              <AreaLineChart key={timeRange} series={dailySeries} height={200} />
             </div>
-            <AreaLineChart key={timeRange} series={dailySeries} height={200} />
-          </div>
+          </DashboardReveal>
 
           {/* Channel Split + Nail Shape — 2 cols */}
           <div className="owner-two-col-grid grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
             {/* Channel split bar chart */}
-            <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
+            <DashboardReveal
+              delayMs={0}
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
               <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 18px' }}>Komposisi Channel Penjualan</h2>
               <div
                 style={{
@@ -2221,26 +2647,32 @@ function PenjualanTab({
                       <AnimatePresence>
                         {isHovered && (
                           <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
+                            className="owner-chart-tooltip"
+                            initial={{ opacity: 0, scale: 0.96 }}
                             animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            transition={{ duration: 0.15, ease: 'easeOut' }}
+                            exit={{ opacity: 0, scale: 0.96 }}
+                            transition={{ duration: 0.14, ease: 'easeOut' }}
                             style={{
                               position: 'absolute',
                               top: -6,
-                              background: '#141413',
+                              backgroundColor: '#141413',
                               color: '#FFFFFF',
-                              padding: '6px 10px',
-                              borderRadius: 7,
-                              fontSize: 11,
+                              border: '1px solid #2C2B29',
+                              padding: '7px 11px',
+                              borderRadius: 8,
+                              fontSize: 11.5,
                               whiteSpace: 'nowrap',
                               pointerEvents: 'none',
-                              boxShadow: '0 6px 16px rgba(20,20,19,0.18)',
+                              boxShadow: '0 8px 20px rgba(20,20,19,0.24)',
                               zIndex: 10,
                             }}
                           >
-                            <div style={{ fontWeight: 600 }}>{formatRupiah(ch.amount)}</div>
-                            <div style={{ fontSize: 10, color: '#D1CDC7' }}>{ch.count} transaksi ({ch.pct}%)</div>
+                            <div className="text-white font-semibold" style={{ fontWeight: 600, color: '#FFFFFF', fontVariantNumeric: 'tabular-nums' }}>
+                              {formatRupiah(ch.amount)}
+                            </div>
+                            <div className="text-neutral-300 text-xs" style={{ fontSize: 10.5, color: '#D4D4D8', marginTop: 1 }}>
+                              {ch.count} transaksi ({ch.pct}%)
+                            </div>
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -2284,10 +2716,14 @@ function PenjualanTab({
                   <span style={{ fontSize: 12, fontWeight: 600, color: '#141413' }}>{kpi.totalTransaksi - kpi.approvedCount}</span>
                 </div>
               </div>
-            </div>
+            </DashboardReveal>
 
             {/* Nail shape distribution bar chart */}
-            <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
+            <DashboardReveal
+              delayMs={75}
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
               <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 18px' }}>Distribusi Bentuk Kuku</h2>
               <div
                 style={{
@@ -2321,26 +2757,33 @@ function PenjualanTab({
                       <AnimatePresence>
                         {isHovered && (
                           <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
+                            className="owner-chart-tooltip"
+                            initial={{ opacity: 0, scale: 0.96 }}
                             animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            transition={{ duration: 0.15, ease: 'easeOut' }}
+                            exit={{ opacity: 0, scale: 0.96 }}
+                            transition={{ duration: 0.14, ease: 'easeOut' }}
                             style={{
                               position: 'absolute',
                               top: -4,
-                              background: '#141413',
+                              backgroundColor: '#141413',
                               color: '#FFFFFF',
-                              padding: '5px 9px',
-                              borderRadius: 6,
-                              fontSize: 11,
+                              border: '1px solid #2C2B29',
+                              padding: '6px 10px',
+                              borderRadius: 8,
+                              fontSize: 11.5,
                               fontWeight: 600,
                               whiteSpace: 'nowrap',
                               pointerEvents: 'none',
-                              boxShadow: '0 6px 14px rgba(20,20,19,0.18)',
+                              boxShadow: '0 8px 18px rgba(20,20,19,0.24)',
                               zIndex: 10,
                             }}
                           >
-                            {shape.shape}: {shape.pct}%
+                            <span className="text-neutral-300" style={{ color: '#D4D4D8', fontWeight: 500 }}>
+                              {shape.shape}:{' '}
+                            </span>
+                            <span className="text-white font-semibold" style={{ color: '#FFFFFF', fontWeight: 600 }}>
+                              {shape.pct}%
+                            </span>
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -2381,19 +2824,20 @@ function PenjualanTab({
                   </span>
                 ))}
               </div>
-            </div>
+            </DashboardReveal>
           </div>
 
           {/* Transaksi Terakhir (Recent Transactions) */}
-          <div
-            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #ECE6E0',
-              borderRadius: 16,
-              padding: '24px',
-            }}
-          >
+          <DashboardReveal delayMs={60}>
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{
+                background: '#FFFFFF',
+                border: '1px solid #ECE6E0',
+                borderRadius: 16,
+                padding: '24px',
+              }}
+            >
             {/* Header Kartu & Filter Cepat */}
             <div
               style={{
@@ -2438,7 +2882,7 @@ function PenjualanTab({
                   display: 'flex',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: 14,
+                  gap: 10,
                 }}
               >
                 {/* Filter Pil Cepat: Semua | Online | Offline */}
@@ -2489,6 +2933,20 @@ function PenjualanTab({
                   })}
                 </div>
 
+                {/* Garis Pemisah Vertikal */}
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-px bg-[#E5DFD7] mx-1"
+                  style={{
+                    width: 1,
+                    height: 16,
+                    backgroundColor: '#E5DFD7',
+                    margin: '0 4px',
+                    display: 'inline-block',
+                    flexShrink: 0,
+                  }}
+                />
+
                 {/* Tombol Navigasi ke Tab Status Orderan */}
                 <button
                   type="button"
@@ -2504,7 +2962,7 @@ function PenjualanTab({
                     fontFamily: 'inherit',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 4,
+                    gap: 5,
                     transition: 'color 0.15s ease',
                     whiteSpace: 'nowrap',
                   }}
@@ -2516,6 +2974,7 @@ function PenjualanTab({
                   }}
                 >
                   <span>Lihat Status Orderan</span>
+                  <IconArrowRight size={14} />
                 </button>
               </div>
             </div>
@@ -2735,7 +3194,8 @@ function PenjualanTab({
                 </table>
               )}
             </div>
-          </div>
+            </div>
+          </DashboardReveal>
         </motion.div>
       )}
     </AnimatePresence>
@@ -2758,7 +3218,7 @@ function InsightTab({
   ];
 
   const actionableInsights = [
-    { icon: <IconTrendLine size={14} />, text: 'Tingkatkan stok Almond size M — permintaan naik 22% bulan ini.' },
+    { icon: <IconTrendLine size={14} />, text: 'Siapkan stok nail tips Almond ukuran M — permintaan naik 22% bulan ini.' },
     { icon: <IconUsers size={14} />, text: 'Segmen pelanggan usia 20–25 menunjukkan repeat order tertinggi; pertimbangkan program loyalitas.' },
     { icon: <IconStar size={14} />, text: 'Glazed Donut dan Blush Chrome mendominasi trending — prioritaskan ketersediaan bahan.' },
     { icon: <IconClock size={14} />, text: 'Puncak pesanan 19:00–21:00 WIB; jadwalkan posting konten promosi di jam tersebut.' },
@@ -2773,31 +3233,46 @@ function InsightTab({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
           style={{ display: 'flex', flexDirection: 'column', gap: 28 }}
           aria-busy="true"
           aria-label="Memuat insight data science"
         >
-          {/* Forecasting Skeleton */}
-          <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px 24px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+          {/* Forecasting Skeleton (h-[280px]) */}
+          <div
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl h-[280px]"
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '24px 24px 16px',
+              minHeight: 280,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <Skeleton style={{ width: 170, height: 15, borderRadius: 6 }} />
-                <Skeleton style={{ width: 270, height: 11, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 174, height: 15, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 282, maxWidth: '85vw', height: 11, borderRadius: 5 }} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <Skeleton style={{ width: 64, height: 12, borderRadius: 6 }} />
-                <Skeleton style={{ width: 68, height: 12, borderRadius: 6 }} />
+                <WarmSkeleton style={{ width: 64, height: 12, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 68, height: 12, borderRadius: 5 }} />
               </div>
             </div>
-            <Skeleton style={{ width: '100%', height: 200, borderRadius: 10 }} />
+            <WarmSkeleton style={{ width: '100%', height: 200, borderRadius: 12 }} />
           </div>
 
           {/* Design Trends + Size Distribution Skeleton */}
           <div className="owner-two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-            <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-              <Skeleton style={{ width: 160, height: 15, borderRadius: 6, marginBottom: 22 }} />
-              {[88, 76, 68, 56, 48].map((w, idx) => (
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
+              <WarmSkeleton style={{ width: 164, height: 15, borderRadius: 6, marginBottom: 22 }} />
+              {[92, 84, 76, 68, 55].map((w, idx) => (
                 <div
                   key={`trend-skel-${idx}`}
                   style={{
@@ -2809,44 +3284,53 @@ function InsightTab({
                     borderBottom: idx < 4 ? '1px solid #EAE6E1' : 'none',
                   }}
                 >
-                  <Skeleton style={{ width: 18, height: 12, borderRadius: 4, flexShrink: 0 }} />
+                  <WarmSkeleton style={{ width: 20, height: 12, borderRadius: 4, flexShrink: 0 }} />
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Skeleton style={{ width: `${w * 0.65}%`, height: 13, borderRadius: 5 }} />
-                      <Skeleton style={{ width: 16, height: 12, borderRadius: 4 }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <WarmSkeleton style={{ width: `${Math.round(w * 0.58)}%`, height: 13, borderRadius: 5 }} />
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <WarmSkeleton style={{ width: 62, height: 12, borderRadius: 4 }} />
+                        <WarmSkeleton style={{ width: 52, height: 20, borderRadius: 999 }} />
+                      </div>
                     </div>
-                    <Skeleton style={{ width: `${w}%`, height: 5, borderRadius: 3 }} />
+                    <WarmSkeleton style={{ width: `${w}%`, height: 4, borderRadius: 999 }} />
                   </div>
                 </div>
               ))}
             </div>
 
-            <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-              <Skeleton style={{ width: 170, height: 15, borderRadius: 6, marginBottom: 20 }} />
-              <Skeleton style={{ width: '100%', height: 24, borderRadius: 4, marginBottom: 20 }} />
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
+              <WarmSkeleton style={{ width: 172, height: 15, borderRadius: 6, marginBottom: 20 }} />
+              <WarmSkeleton style={{ width: '100%', height: 26, borderRadius: 6, marginBottom: 20 }} />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {[0, 1, 2, 3].map((idx) => (
                   <div key={`size-skel-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Skeleton style={{ width: 92, height: 13, borderRadius: 5 }} />
-                    <Skeleton style={{ width: 38, height: 13, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: 92, height: 13, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: 38, height: 13, borderRadius: 5 }} />
                   </div>
                 ))}
               </div>
               <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid #EAE6E1', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <Skeleton style={{ width: 155, height: 12, borderRadius: 5 }} />
+                <WarmSkeleton style={{ width: 156, height: 12, borderRadius: 5 }} />
                 {[0, 1, 2].map((idx) => (
                   <div key={`seg-skel-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <Skeleton style={{ width: '62%', height: 13, borderRadius: 5 }} />
-                    <Skeleton style={{ width: '82%', height: 11, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: '62%', height: 13, borderRadius: 5 }} />
+                    <WarmSkeleton style={{ width: '82%', height: 11, borderRadius: 5 }} />
                   </div>
                 ))}
               </div>
             </div>
           </div>
 
-          {/* Actionable Insights Skeleton */}
-          <div style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-            <Skeleton style={{ width: 185, height: 15, borderRadius: 6, marginBottom: 18 }} />
+          {/* Actionable Insights Skeleton (5 Baris List) */}
+          <div
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+          >
+            <WarmSkeleton style={{ width: 186, height: 15, borderRadius: 6, marginBottom: 18 }} />
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {[84, 92, 78, 86, 90].map((w, idx) => (
                 <div
@@ -2859,11 +3343,28 @@ function InsightTab({
                     borderBottom: idx < 4 ? '1px solid #EAE6E1' : 'none',
                   }}
                 >
-                  <Skeleton style={{ width: 16, height: 16, borderRadius: 999, flexShrink: 0 }} />
-                  <Skeleton style={{ width: `${w}%`, height: 14, borderRadius: 6 }} />
+                  <WarmSkeleton style={{ width: 16, height: 16, borderRadius: 999, flexShrink: 0 }} />
+                  <WarmSkeleton style={{ width: `${w}%`, height: 14, borderRadius: 6 }} />
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Data Science Status Footer Skeleton */}
+          <div
+            className="bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '14px 24px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <WarmSkeleton style={{ width: 16, height: 16, borderRadius: '50%', flexShrink: 0 }} />
+            <WarmSkeleton style={{ width: 340, maxWidth: '80%', height: 12, borderRadius: 5 }} />
           </div>
         </motion.div>
       ) : (
@@ -2872,111 +3373,197 @@ function InsightTab({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
           style={{ display: 'flex', flexDirection: 'column', gap: 28 }}
         >
           {/* Forecasting Chart */}
-          <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px 24px 16px' }}>
-            <div className="owner-chart-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-              <div>
-                <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>Forecasting Penjualan</h2>
-                <p style={{ fontSize: 11.5, color: '#9B978F', margin: '2px 0 0' }}>30 hari aktual + prediksi 14 hari ke depan (Tim Data Science)</p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 20, height: 2, background: '#141413', display: 'inline-block', borderRadius: 1 }} />
-                  <span style={{ fontSize: 11.5, color: '#6B6760' }}>Aktual</span>
+          <DashboardReveal delayMs={0}>
+            <div
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px 24px 16px' }}
+            >
+              <div className="owner-chart-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+                <div>
+                  <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>Forecasting Penjualan</h2>
+                  <p style={{ fontSize: 11.5, color: '#9B978F', margin: '2px 0 0' }}>30 hari aktual + prediksi 14 hari ke depan (Tim Data Science)</p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <svg width="20" height="4" style={{ display: 'block' }}>
-                    <line x1="0" y1="2" x2="20" y2="2" stroke="#F37338" strokeWidth="2" strokeDasharray="4 2" />
-                  </svg>
-                  <span style={{ fontSize: 11.5, color: '#6B6760' }}>Prediksi</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ width: 20, height: 2, background: '#141413', display: 'inline-block', borderRadius: 1 }} />
+                    <span style={{ fontSize: 11.5, color: '#6B6760' }}>Aktual</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <svg width="20" height="4" style={{ display: 'block' }}>
+                      <line x1="0" y1="2" x2="20" y2="2" stroke="#F37338" strokeWidth="2" strokeDasharray="4 2" />
+                    </svg>
+                    <span style={{ fontSize: 11.5, color: '#6B6760' }}>Prediksi</span>
+                  </div>
                 </div>
               </div>
+              <ForecastChart series={forecastSeries} height={200} />
             </div>
-            <ForecastChart series={forecastSeries} height={200} />
-          </div>
+          </DashboardReveal>
 
           {/* Design Trends + Size Distribution — 2 cols */}
           <div className="owner-two-col-grid grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
             {/* Design Trends */}
-            <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
+            <DashboardReveal
+              delayMs={0}
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
               <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 20px' }}>Tren Desain Teratas</h2>
-              {DEMO_DESIGN_TRENDS.map((trend, i) => (
-                <div key={trend.name} style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? 14 : 0,
-                  marginBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? 14 : 0,
-                  borderBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? '1px solid #EAE6E1' : 'none',
-                }}>
-                  <span style={{ fontSize: 11, color: '#9B978F', width: 16, textAlign: 'right', flexShrink: 0 }}>#{i + 1}</span>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <span style={{ fontSize: 13, fontWeight: 500, color: '#141413' }}>{trend.name}</span>
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 2,
-                        color: trend.delta === 'up' ? '#2E7D32' : trend.delta === 'down' ? '#B71C1C' : '#9B978F',
-                        fontSize: 11,
-                      }}>
-                        {trend.delta === 'up' ? <IconChevronUp /> : trend.delta === 'down' ? <IconChevronDown /> : <IconMinus />}
-                      </span>
-                    </div>
-                    <div style={{ height: 3, background: '#F3F0EE', borderRadius: 2, overflow: 'hidden' }}>
-                      <motion.div
-                        initial={{ scaleX: 0 }}
-                        animate={{ scaleX: 1 }}
-                        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
-                        style={{ width: `${trend.score}%`, height: '100%', background: '#141413', borderRadius: 2, transformOrigin: 'left' }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+              {DEMO_DESIGN_TRENDS.map((trend, i) => {
+                const badgeStyle =
+                  trend.delta === 'up'
+                    ? { bg: '#ECFDF5', border: '1px solid #BBF7D0', color: '#15803D', label: 'Naik' }
+                    : trend.delta === 'down'
+                    ? { bg: '#FFF1F2', border: '1px solid #FECDD3', color: '#BE123C', label: 'Turun' }
+                    : { bg: '#F4F4F5', border: '1px solid #E4E4E7', color: '#52525B', label: 'Stabil' };
 
-            {/* Size Distribution */}
-            <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
-              <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 20px' }}>Distribusi Ukuran Kuku</h2>
-              {/* Proportional bar */}
-              <div style={{ display: 'flex', borderRadius: 4, overflow: 'hidden', height: 24, marginBottom: 20 }}>
-                {DEMO_SIZE_SHARES.map((s, i) => (
-                  <motion.div
-                    key={s.label}
-                    title={`${s.label}: ${s.pct}%`}
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+                return (
+                  <div
+                    key={trend.name}
                     style={{
-                      width: `${s.pct}%`,
-                      background: i === 0 ? '#D0CCC6' : i === 1 ? '#A8A39B' : i === 2 ? '#6B6760' : '#141413',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      transformOrigin: 'left',
+                      gap: 12,
+                      paddingBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? 14 : 0,
+                      marginBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? 14 : 0,
+                      borderBottom: i < DEMO_DESIGN_TRENDS.length - 1 ? '1px solid #EAE6E1' : 'none',
                     }}
                   >
-                    {s.pct > 8 && (
-                      <span style={{ fontSize: 9, fontWeight: 700, color: '#FFFFFF' }}>{s.label}</span>
-                    )}
-                  </motion.div>
-                ))}
+                    <span style={{ fontSize: 11, fontWeight: 600, color: '#9B978F', width: 20, textAlign: 'right', flexShrink: 0 }}>
+                      #{i + 1}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                        <span
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: '#141413',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {trend.name}
+                        </span>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              color: '#52525B',
+                              fontVariantNumeric: 'tabular-nums',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {trend.soldSets} set{' '}
+                            <span style={{ color: '#8A857D', fontWeight: 500 }}>({trend.sharePct}%)</span>
+                          </span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              backgroundColor: badgeStyle.bg,
+                              border: badgeStyle.border,
+                              color: badgeStyle.color,
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {trend.delta === 'up' ? (
+                              <IconTrendUpBadge size={11} />
+                            ) : trend.delta === 'down' ? (
+                              <IconTrendDownBadge size={11} />
+                            ) : (
+                              <IconTrendFlatBadge size={11} />
+                            )}
+                            <span>{badgeStyle.label}</span>
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ height: 4, background: '#F3F0EE', borderRadius: 999, overflow: 'hidden' }}>
+                        <motion.div
+                          initial={{ scaleX: 0 }}
+                          animate={{ scaleX: 1 }}
+                          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+                          style={{
+                            width: `${trend.score}%`,
+                            height: '100%',
+                            background: i === 0 ? '#F37338' : '#141413',
+                            borderRadius: 999,
+                            transformOrigin: 'left',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </DashboardReveal>
+
+            {/* Size Distribution */}
+            <DashboardReveal
+              delayMs={75}
+              className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+              style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+            >
+              <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 20px' }}>Distribusi Ukuran Kuku</h2>
+              {/* Proportional bar */}
+              <div style={{ display: 'flex', borderRadius: 6, overflow: 'hidden', height: 26, marginBottom: 20 }}>
+                {DEMO_SIZE_SHARES.map((s, i) => {
+                  const barBg = i === 0 ? '#DDD8D0' : i === 1 ? '#8C867E' : i === 2 ? '#57534E' : '#141413';
+                  const barTextColor = i === 0 ? '#141413' : '#FFFFFF';
+                  return (
+                    <motion.div
+                      key={s.label}
+                      title={`${s.label}: ${s.pct}%`}
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+                      style={{
+                        width: `${s.pct}%`,
+                        background: barBg,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transformOrigin: 'left',
+                      }}
+                    >
+                      {s.pct > 8 && (
+                        <span style={{ fontSize: 10, fontWeight: 700, color: barTextColor, letterSpacing: '0.02em' }}>
+                          {s.label}
+                        </span>
+                      )}
+                    </motion.div>
+                  );
+                })}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {DEMO_SIZE_SHARES.map((s, i) => (
                   <div key={s.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{
-                        width: 10, height: 10, borderRadius: 2, flexShrink: 0,
-                        background: i === 0 ? '#D0CCC6' : i === 1 ? '#A8A39B' : i === 2 ? '#6B6760' : '#141413',
-                      }} />
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 2,
+                          flexShrink: 0,
+                          background: i === 0 ? '#DDD8D0' : i === 1 ? '#8C867E' : i === 2 ? '#57534E' : '#141413',
+                          border: i === 0 ? '1px solid #C8C2B8' : 'none',
+                        }}
+                      />
                       <span style={{ fontSize: 13, color: '#141413' }}>Size {s.label}</span>
                     </div>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: '#141413' }}>{s.pct}%</span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: '#141413', fontVariantNumeric: 'tabular-nums' }}>{s.pct}%</span>
                   </div>
                 ))}
               </div>
@@ -2994,11 +3581,15 @@ function InsightTab({
                   </div>
                 ))}
               </div>
-            </div>
+            </DashboardReveal>
           </div>
 
           {/* Actionable Insights */}
-          <div className="dashboard-card" style={{ background: '#FFFFFF', borderRadius: 10, padding: '24px' }}>
+          <DashboardReveal
+            delayMs={50}
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{ background: '#FFFFFF', border: '1px solid #ECE6E0', borderRadius: 16, padding: '24px' }}
+          >
             <h2 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: '0 0 18px' }}>Rekomendasi Actionable</h2>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {actionableInsights.map((item, i) => (
@@ -3017,25 +3608,29 @@ function InsightTab({
                 </div>
               ))}
             </div>
-          </div>
+          </DashboardReveal>
 
           {/* Data Science Status Footer */}
-          <div style={{
-            background: '#FFFFFF',
-            borderRadius: 10,
-            padding: '14px 24px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            borderTop: '2px solid #F3F0EE',
-          }}>
+          <DashboardReveal
+            delayMs={80}
+            className="bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '14px 24px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
             <span style={{ color: '#9B978F', flexShrink: 0 }}><IconInfo /></span>
             <p style={{ fontSize: 12, color: '#9B978F', margin: 0 }}>
               <strong style={{ color: '#6B6760' }}>Data Science Model</strong>
               {' '}·{' '}Terakhir diperbarui: 25 Nov 2026
               {' '}·{' '}Siap integrasi endpoint API
             </p>
-          </div>
+          </DashboardReveal>
         </motion.div>
       )}
     </AnimatePresence>

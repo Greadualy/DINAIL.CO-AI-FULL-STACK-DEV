@@ -586,8 +586,9 @@ export default function OrderSteps() {
             gap: 20,
           }}
         >
-          <div style={{ maxWidth: 640 }}>
+          <div style={{ maxWidth: 640, paddingLeft: 0, marginLeft: 0 }}>
             <p
+              className="optical-eyebrow-left"
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
@@ -595,6 +596,8 @@ export default function OrderSteps() {
                 textTransform: 'uppercase',
                 lineHeight: 1,
                 color: '#141413',
+                marginTop: 0,
+                marginRight: 0,
                 marginBottom: 14,
               }}
             >
@@ -602,6 +605,7 @@ export default function OrderSteps() {
             </p>
             <RevealTitle
               as="h2"
+              className="optical-h2-left"
               text="6 Langkah Menuju Kuku Cantik & Presisi"
               style={{
                 fontSize: 'clamp(28px, 4vw, 42px)',
@@ -609,6 +613,9 @@ export default function OrderSteps() {
                 letterSpacing: '-0.03em',
                 lineHeight: 1.05,
                 color: '#141413',
+                marginTop: 0,
+                marginRight: 0,
+                marginBottom: 0,
               }}
             />
           </div>

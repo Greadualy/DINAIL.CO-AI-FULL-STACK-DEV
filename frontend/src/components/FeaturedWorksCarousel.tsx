@@ -341,8 +341,9 @@ export default function FeaturedWorksCarousel() {
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ maxWidth: 620 }}>
+        <div style={{ maxWidth: 620, paddingLeft: 0, marginLeft: 0 }}>
           <p
+            className="optical-eyebrow-left"
             style={{
               fontSize: '13px',
               fontWeight: 700,
@@ -350,6 +351,8 @@ export default function FeaturedWorksCarousel() {
               textTransform: 'uppercase',
               lineHeight: 1,
               color: '#141413',
+              marginTop: 0,
+              marginRight: 0,
               marginBottom: 12,
             }}
           >
@@ -357,6 +360,7 @@ export default function FeaturedWorksCarousel() {
           </p>
           <RevealTitle
             as="h2"
+            className="optical-h2-left"
             text="Desain Pilihan yang Paling Dicari."
             style={{
               fontSize: 'clamp(26px, 4vw, 40px)',
@@ -364,7 +368,9 @@ export default function FeaturedWorksCarousel() {
               letterSpacing: '-0.03em',
               lineHeight: 1.08,
               color: '#141413',
-              margin: 0,
+              marginTop: 0,
+              marginRight: 0,
+              marginBottom: 0,
             }}
           />
         </div>

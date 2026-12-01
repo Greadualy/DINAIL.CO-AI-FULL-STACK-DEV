@@ -48,20 +48,26 @@ export default function LocationSection() {
           }}
         >
           {/* Info Column */}
-          <div>
-            <p style={{
-              fontSize: '13px',
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              lineHeight: 1,
-              color: '#141413',
-              marginBottom: 16,
-            }}>
+          <div style={{ paddingLeft: 0, marginLeft: 0 }}>
+            <p
+              className="optical-eyebrow-left"
+              style={{
+                fontSize: '13px',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                lineHeight: 1,
+                color: '#141413',
+                marginTop: 0,
+                marginRight: 0,
+                marginBottom: 16,
+              }}
+            >
               STUDIO &amp; WORKSHOP
             </p>
             <RevealTitle
               as="h2"
+              className="optical-h2-left"
               text="Lokasi dinail.co"
               style={{
                 fontSize: 'clamp(26px, 3.5vw, 36px)',
@@ -69,6 +75,8 @@ export default function LocationSection() {
                 letterSpacing: '-0.03em',
                 color: '#141413',
                 lineHeight: 1.05,
+                marginTop: 0,
+                marginRight: 0,
                 marginBottom: 32,
               }}
             />

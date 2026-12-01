@@ -399,7 +399,7 @@ function SubmitConfirmationModal({
             }}
           >
             <span style={{ fontSize: 12, color: '#696969', fontWeight: 500 }}>
-              ID Konsultasi Anda
+              ID Konsultasimu
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span
@@ -939,7 +939,7 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
   const [pendingRemoveSlot, setPendingRemoveSlot] = useState<'fourFingers' | 'thumb' | null>(null);
 
   // State Pengukuran Otomatis via AI (2 Foto: 4 Jari + Ibu Jari)
-  const [isGuideOpen, setIsGuideOpen] = useState(true);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isGuideZoomOpen, setIsGuideZoomOpen] = useState(false);
   const [fourFingersFile, setFourFingersFile] = useState<File | null>(null);
   const [fourFingersPreview, setFourFingersPreview] = useState<string | null>(null);
@@ -1352,7 +1352,7 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
     <div style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
       {/* 1. Header Bagian */}
       <div style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: '#141413', margin: 0 }}>
+        <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em', color: '#141413', margin: 0 }}>
           Ukuran Kuku Saya
         </h2>
         <p style={{ fontSize: 13, color: '#696969', margin: '4px 0 0', lineHeight: 1.5, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
@@ -1360,29 +1360,82 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
         </p>
       </div>
 
-      {/* Ringkasan Status Ukuran Minimalis */}
+      {/* Kartu Ringkas Ukuran Aktif + 5 Pil Rincian Jari */}
       <div
+        className="rounded-2xl border border-[#ECE6E0] bg-[#FAF8F5]"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          paddingBottom: 16,
+          backgroundColor: '#FAF8F5',
+          border: '1px solid #ECE6E0',
+          borderRadius: 16,
+          padding: '14px 16px',
           marginBottom: 24,
-          borderBottom: '1px solid #EAE6E1',
-          fontSize: 13,
-          color: '#141413',
-          flexWrap: 'wrap',
         }}
       >
-        <span style={{ color: '#696969' }}>Ukuran aktif:</span>
-        <span style={{ fontWeight: 600 }}>
-          {nailData.preset === 'Custom' ? 'Kustom' : `Size ${nailData.preset}`} ({nailData.leftHand.thumb}-{nailData.leftHand.index}-{nailData.leftHand.middle}-{nailData.leftHand.ring}-{nailData.leftHand.pinky} mm)
-        </span>
-        {nailData.updatedAt && (
-          <span style={{ fontSize: 12, color: '#767676', marginLeft: 'auto' }}>
-            Diperbarui {nailData.updatedAt}
-          </span>
-        )}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 500, color: '#696969' }}>
+              Ukuran aktif:
+            </span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '3px 11px',
+                borderRadius: 999,
+                backgroundColor: '#141413',
+                color: '#FFFFFF',
+                fontSize: 12,
+                fontWeight: 600,
+                letterSpacing: '-0.01em',
+              }}
+            >
+              {nailData.preset === 'Custom' ? 'Kustom' : `Size ${nailData.preset}`}
+            </span>
+          </div>
+
+          {nailData.updatedAt && (
+            <span style={{ fontSize: 11.5, color: '#767676', fontWeight: 500 }}>
+              Diperbarui {nailData.updatedAt}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {[
+            { label: 'Jempol', val: nailData.leftHand.thumb },
+            { label: 'Telunjuk', val: nailData.leftHand.index },
+            { label: 'Tengah', val: nailData.leftHand.middle },
+            { label: 'Manis', val: nailData.leftHand.ring },
+            { label: 'Kelingking', val: nailData.leftHand.pinky },
+          ].map((f) => (
+            <span
+              key={f.label}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '4px 10px',
+                borderRadius: 999,
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E5DFD7',
+                fontSize: 11.5,
+                lineHeight: 1.3,
+              }}
+            >
+              <span style={{ color: '#696969', fontWeight: 500 }}>{f.label}:</span>
+              <strong style={{ color: '#141413', fontWeight: 600 }}>{f.val}mm</strong>
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* 2. UKUR OTOMATIS VIA FOTO (AI) — 2 SLOT FOTO DI BAGIAN ATAS */}
@@ -1521,103 +1574,69 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
                 <div
                   style={{
                     borderTop: '1px solid #F3F0EE',
-                    padding: '14px 14px 16px',
+                    padding: '16px',
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
+                    justifyContent: 'center',
                   }}
                 >
-                  {/* Gambar Panduan Ukur Koin (Klik untuk Zoom / Lightbox) */}
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={() => setIsGuideZoomOpen(true)}
-                      aria-label="Perbesar gambar panduan pengukuran kuku dengan koin"
-                      style={{
-                        position: 'relative',
-                        width: '100%',
-                        maxWidth: 420,
-                        margin: '0 auto',
-                        padding: 0,
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'zoom-in',
-                        display: 'block',
-                      }}
-                    >
-                      <Image
-                        src={DINAIL_ASSETS.guides.measureWithCoin}
-                        alt="Panduan cara mengukur kuku dengan koin Rp 100, 200, 500, atau 1000"
-                        width={900}
-                        height={900}
-                        sizes="(max-width: 640px) 92vw, 420px"
-                        className="rounded-2xl border border-[#EAE6E1] w-full max-w-[420px] mx-auto"
-                        style={{
-                          width: '100%',
-                          maxWidth: 420,
-                          height: 'auto',
-                          display: 'block',
-                          margin: '0 auto',
-                          borderRadius: 16,
-                          border: '1px solid #EAE6E1',
-                        }}
-                      />
-                      <span
-                        style={{
-                          position: 'absolute',
-                          bottom: 10,
-                          right: 10,
-                          backgroundColor: 'rgba(20, 20, 19, 0.78)',
-                          backdropFilter: 'blur(4px)',
-                          color: '#FFFFFF',
-                          fontSize: 11,
-                          fontWeight: 600,
-                          padding: '4px 10px',
-                          borderRadius: 999,
-                          lineHeight: 1.2,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
-                        }}
-                      >
-                        <IconSearch size={12} />
-                        <span>Perbesar Panduan</span>
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Daftar Instruksi Selaras dengan Gambar Panduan */}
-                  <div
+                  {/* 1 Gambar Poster Panduan Utuh (Klik untuk Zoom / Lightbox) */}
+                  <button
+                    type="button"
+                    onClick={() => setIsGuideZoomOpen(true)}
+                    aria-label="Perbesar gambar panduan pengukuran kuku dengan koin"
+                    className="w-full max-w-md mx-auto block"
                     style={{
-                      backgroundColor: '#FAF7F5',
-                      border: '1px solid #EFEAE4',
-                      borderRadius: 12,
-                      padding: '12px 14px',
+                      position: 'relative',
+                      width: '100%',
+                      maxWidth: 448,
+                      margin: '0 auto',
+                      padding: 0,
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'zoom-in',
+                      display: 'block',
                     }}
                   >
-                    <p style={{ fontSize: 12.5, color: '#141413', margin: '0 0 8px', lineHeight: 1.45 }}>
-                      <strong style={{ fontWeight: 700 }}>Alat:</strong> Koin pecahan{' '}
-                      <strong style={{ fontWeight: 600 }}>Rp 100 / 200 / 500 / 1000</strong>.
-                    </p>
-                    <ul
+                    <Image
+                      src={DINAIL_ASSETS.guides.measureWithCoin}
+                      alt="Panduan cara mengukur kuku dengan koin Rp 100, 200, 500, atau 1000"
+                      width={900}
+                      height={900}
+                      sizes="(max-width: 640px) 92vw, 448px"
+                      className="w-full max-w-md mx-auto rounded-xl object-contain border border-[#EAE6E1]"
                       style={{
-                        margin: 0,
-                        paddingLeft: 18,
-                        display: 'flex',
-                        flexDirection: 'column',
+                        width: '100%',
+                        maxWidth: 448,
+                        height: 'auto',
+                        objectFit: 'contain',
+                        display: 'block',
+                        margin: '0 auto',
+                        borderRadius: 12,
+                        border: '1px solid #EAE6E1',
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: 10,
+                        right: 10,
+                        backgroundColor: 'rgba(20, 20, 19, 0.78)',
+                        backdropFilter: 'blur(4px)',
+                        color: '#FFFFFF',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        lineHeight: 1.2,
+                        display: 'inline-flex',
+                        alignItems: 'center',
                         gap: 5,
-                        fontSize: 12.5,
-                        color: '#555555',
-                        lineHeight: 1.5,
                       }}
                     >
-                      <li>Tempat pengambilan foto terang.</li>
-                      <li>Foto tegak lurus dari atas, pastikan koin tetap terlihat bulat.</li>
-                      <li>Foto di permukaan datar (meja), jangan di tempat empuk (sofa/kasur).</li>
-                      <li>Pastikan sisi kuku terlihat jelas.</li>
-                      <li>Jika ada bentuk kuku yang berbeda, dapat dikonfirmasikan ke Admin saat konsultasi.</li>
-                    </ul>
-                  </div>
+                      <IconSearch size={12} />
+                      <span>Perbesar Panduan</span>
+                    </span>
+                  </button>
                 </div>
               </motion.div>
             )}
@@ -1656,18 +1675,18 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
                   backgroundColor: '#FFFFFF',
                   borderRadius: 18,
                   padding: 14,
-                  maxWidth: 'min(560px, 94vw)',
-                  maxHeight: '90vh',
-                  width: '100%',
+                  maxWidth: '94vw',
+                  maxHeight: '92vh',
+                  width: 'fit-content',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 10,
                   boxShadow: '0 24px 64px rgba(0, 0, 0, 0.35)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
                   <div>
-                    <p style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>
+                    <p style={{ fontSize: 13.5, fontWeight: 600, color: '#141413', margin: 0 }}>
                       Panduan Pengukuran Kuku dengan Koin
                     </p>
                     <p style={{ fontSize: 11.5, color: '#696969', margin: '2px 0 0' }}>
@@ -1697,29 +1716,23 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
                   </button>
                 </div>
 
-                <div
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={DINAIL_ASSETS.guides.measureWithCoin}
+                  alt="Panduan cara mengukur kuku dengan koin dinail.co"
+                  className="max-h-[80vh] w-auto object-contain mx-auto rounded-xl"
                   style={{
-                    width: '100%',
-                    maxHeight: '75vh',
-                    overflowY: 'auto',
+                    maxHeight: 'min(80vh, calc(92vh - 76px))',
+                    maxWidth: 'min(580px, calc(94vw - 28px))',
+                    width: 'auto',
+                    height: 'auto',
+                    objectFit: 'contain',
+                    display: 'block',
+                    margin: '0 auto',
                     borderRadius: 12,
                     border: '1px solid #EAE6E1',
                   }}
-                >
-                  <Image
-                    src={DINAIL_ASSETS.guides.measureWithCoin}
-                    alt="Panduan cara mengukur kuku dengan koin dinail.co"
-                    width={900}
-                    height={900}
-                    sizes="(max-width: 640px) 94vw, 540px"
-                    style={{
-                      width: '100%',
-                      height: 'auto',
-                      display: 'block',
-                      borderRadius: 12,
-                    }}
-                  />
-                </div>
+                />
               </motion.div>
             </motion.div>
           )}
@@ -2366,7 +2379,7 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="20 6 9 17 4 12" />
             </svg>
-            <span>Data ukuran kuku berhasil disimpan ke profil Anda.</span>
+            <span>Data ukuran kuku berhasil disimpan ke profilmu.</span>
           </div>
         )}
 
@@ -2388,8 +2401,8 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
         title="Hapus Foto Ukuran Kuku?"
         description={
           pendingRemoveSlot === 'fourFingers'
-            ? 'Foto 4 jari beserta hasil analisis AI sementara akan dihapus. Anda dapat mengunggah foto baru kapan saja.'
-            : 'Foto ibu jari beserta hasil analisis AI sementara akan dihapus. Anda dapat mengunggah foto baru kapan saja.'
+            ? 'Foto 4 jari beserta hasil analisis AI sementara akan dihapus. Kamu dapat mengunggah foto baru kapan saja.'
+            : 'Foto ibu jari beserta hasil analisis AI sementara akan dihapus. Kamu dapat mengunggah foto baru kapan saja.'
         }
         confirmText="Ya, Hapus Foto"
         variant="danger"
@@ -2700,9 +2713,11 @@ function KonsultasiTab({
     setActiveStatus('menunggu');
   };
 
+  const hasAnyOrders = orders.length > 0;
+
   return (
     <div>
-      {/* Judul + tombol tambah */}
+      {/* Judul + tombol tambah (disembunyikan saat riwayat masih 0 agar tidak duplikat dengan tombol Empty State) */}
       <div
         className="profil-konsultasi-header"
         style={{
@@ -2715,24 +2730,27 @@ function KonsultasiTab({
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: '#141413', margin: 0 }}>
+          <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em', color: '#141413', margin: 0 }}>
             Konsultasi Saya
           </h2>
           <p style={{ fontSize: 13, color: '#696969', margin: '4px 0 0', whiteSpace: 'normal', overflowWrap: 'break-word' }}>
-            Pantau status pesanan dan proses kustomisasi kuku Anda
+            Pantau status pesanan dan proses kustomisasi kukumu.
           </p>
         </div>
 
-        <button
-          className="btn-primary profil-mobile-full-btn"
-          style={{ padding: '10px 22px', fontSize: 13 }}
-          onClick={() => {
-            setSavedNailData(getSavedNailData(userId));
-            setShowNewForm((v) => !v);
-          }}
-        >
-          {showNewForm ? '✕ Tutup Form' : '+ Konsultasi Desain Baru'}
-        </button>
+        {(hasAnyOrders || showNewForm) && (
+          <button
+            type="button"
+            className="btn-primary profil-mobile-full-btn"
+            style={{ padding: '10px 22px', fontSize: 13, fontWeight: 600 }}
+            onClick={() => {
+              setSavedNailData(getSavedNailData(userId));
+              setShowNewForm((v) => !v);
+            }}
+          >
+            <span>{showNewForm ? '✕ Tutup Form' : '+ Konsultasi Desain Baru'}</span>
+          </button>
+        )}
       </div>
 
       {/* Form Tambah Konsultasi Baru */}
@@ -2864,7 +2882,7 @@ function KonsultasiTab({
                       <IconAlertTriangle size={20} />
                     </span>
                     <p style={{ fontSize: 13, color: '#141413', margin: 0, lineHeight: 1.5 }}>
-                      Anda belum menyimpan ukuran kuku. Silakan lakukan pengukuran kuku terlebih dahulu sebelum mengajukan konsultasi.
+                      Kamu belum menyimpan ukuran kuku. Silakan lakukan pengukuran kuku terlebih dahulu sebelum mengajukan konsultasi.
                     </p>
                   </div>
                   {onNavigateToUkuran && (
@@ -3202,60 +3220,63 @@ function KonsultasiTab({
         })}
       </div>
 
-      {/* Search Bar Full-Width dengan background lembut #F3F0EE */}
-      <div style={{ position: 'relative', marginBottom: 20 }}>
-        <span
-          style={{
-            position: 'absolute',
-            left: 14,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            color: '#696969',
-            pointerEvents: 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <IconSearch size={16} />
-        </span>
-        <input
-          type="text"
-          placeholder="Cari berdasarkan ID Konsultasi"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          style={{
-            width: '100%',
-            padding: '13px 14px 13px 42px',
-            fontSize: 13,
-            border: '1px solid #EAE6E1',
-            borderRadius: 12,
-            background: '#F3F0EE',
-            color: '#141413',
-            outline: 'none',
-            fontFamily: 'inherit',
-            transition: 'border-color 0.2s ease',
-          }}
-        />
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
+      {/* Search Bar Full-Width (hanya tampil jika user sudah memiliki minimal 1 riwayat konsultasi) */}
+      {hasAnyOrders && (
+        <div style={{ position: 'relative', marginBottom: 20 }}>
+          <span
             style={{
               position: 'absolute',
-              right: 14,
+              left: 14,
               top: '50%',
               transform: 'translateY(-50%)',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
               color: '#696969',
-              fontSize: 14,
+              pointerEvents: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            ✕
-          </button>
-        )}
-      </div>
+            <IconSearch size={16} />
+          </span>
+          <input
+            type="text"
+            placeholder="Cari berdasarkan ID Konsultasi"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '13px 14px 13px 42px',
+              fontSize: 13,
+              border: '1px solid #EAE6E1',
+              borderRadius: 12,
+              background: '#F3F0EE',
+              color: '#141413',
+              outline: 'none',
+              fontFamily: 'inherit',
+              transition: 'border-color 0.2s ease',
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              style={{
+                position: 'absolute',
+                right: 14,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                color: '#696969',
+                fontSize: 14,
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Daftar Kartu Riwayat Konsultasi */}
       <AnimatePresence mode="wait">
@@ -3346,59 +3367,81 @@ function KonsultasiTab({
             transition={{ duration: 0.2, ease: 'easeOut' }}
           >
             {filtered.length === 0 ? (
-              <div
-                style={{
-                  textAlign: 'center',
-                  padding: '60px 24px',
-                  color: '#696969',
-                  fontSize: 14,
-                  background: '#FFFFFF',
-                  borderRadius: 18,
-                  border: '1px solid #EAE6E1',
-                }}
-              >
+              !hasAnyOrders ? (
                 <div
                   style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: '50%',
-                    background: '#FFF7F3',
-                    border: '1.5px solid #FDDCC8',
-                    color: '#F37338',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    margin: '0 auto 18px',
+                    textAlign: 'center',
+                    padding: '60px 24px',
+                    color: '#696969',
+                    fontSize: 14,
+                    background: '#FFFFFF',
+                    borderRadius: 18,
+                    border: '1px solid #EAE6E1',
                   }}
                 >
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                    <line x1="12" y1="18" x2="12" y2="12" />
-                    <line x1="9" y1="15" x2="15" y2="15" />
-                  </svg>
+                  <div
+                    style={{
+                      width: 56,
+                      height: 56,
+                      borderRadius: '50%',
+                      background: 'rgba(243, 115, 56, 0.12)',
+                      border: '1px solid rgba(243, 115, 56, 0.24)',
+                      color: '#F37338',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      margin: '0 auto 18px',
+                    }}
+                  >
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="12" y1="18" x2="12" y2="12" />
+                      <line x1="9" y1="15" x2="15" y2="15" />
+                    </svg>
+                  </div>
+                  <p style={{ fontWeight: 600, color: '#141413', fontSize: 18, marginBottom: 8 }}>
+                    Belum ada riwayat konsultasi
+                  </p>
+                  <p style={{ maxWidth: 440, margin: '0 auto 24px', lineHeight: 1.55, fontSize: 13, color: '#696969' }}>
+                    Mulai konsultasi desain kuku impianmu untuk mendapatkan rekomendasi tier, bentuk, dan estimasi harga.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ padding: '12px 28px', fontSize: 14, fontWeight: 600 }}
+                    onClick={() => {
+                      setSavedNailData(getSavedNailData(userId));
+                      setShowNewForm(true);
+                    }}
+                  >
+                    <span>+ Mulai Konsultasi</span>
+                  </button>
                 </div>
-                <p style={{ fontWeight: 700, color: '#141413', fontSize: 18, marginBottom: 8 }}>
-                  Belum ada riwayat konsultasi
-                </p>
-                <p style={{ maxWidth: 440, margin: '0 auto 24px', lineHeight: 1.55, fontSize: 13, color: '#696969' }}>
-                  {searchQuery
-                    ? `Tidak ditemukan riwayat konsultasi yang cocok dengan kata kunci "${searchQuery}".`
-                    : activeStatus !== 'semua'
-                    ? `Belum ada pesanan pada status "${STATUS_LABEL[activeStatus]}". Mulai konsultasi desain kuku impianmu untuk mendapatkan rekomendasi tier, bentuk, dan estimasi harga.`
-                    : 'Mulai konsultasi desain kuku impianmu untuk mendapatkan rekomendasi tier, bentuk, dan estimasi harga.'}
-                </p>
-                <button
-                  className="btn-primary"
-                  style={{ padding: '12px 28px', fontSize: 14 }}
-                  onClick={() => {
-                    setSavedNailData(getSavedNailData(userId));
-                    setShowNewForm(true);
+              ) : (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    padding: '44px 20px',
+                    color: '#696969',
+                    fontSize: 13.5,
+                    background: '#FAF8F5',
+                    borderRadius: 16,
+                    border: '1px solid #ECE6E0',
                   }}
                 >
-                  + Mulai Konsultasi
-                </button>
-              </div>
+                  <p style={{ fontWeight: 600, color: '#141413', fontSize: 15, margin: '0 0 6px' }}>
+                    {searchQuery
+                      ? 'ID konsultasi tidak ditemukan'
+                      : `Belum ada pengajuan pada tab "${activeStatus === 'semua' ? 'Semua' : STATUS_LABEL[activeStatus]}"`}
+                  </p>
+                  <p style={{ maxWidth: 420, margin: 0, marginInline: 'auto', lineHeight: 1.5, fontSize: 13, color: '#696969' }}>
+                    {searchQuery
+                      ? `Tidak ada riwayat konsultasi yang cocok dengan kata kunci "${searchQuery}".`
+                      : 'Silakan pilih tab status lainnya untuk melihat riwayat konsultasimu.'}
+                  </p>
+                </div>
+              )
             ) : (
               filtered.map((order) => (
                 <OrderCardItem
@@ -3555,7 +3598,7 @@ function EditProfileModal({
                   Ubah Profil
                 </h3>
                 <p style={{ fontSize: 13, color: '#696969', marginTop: 4, margin: 0 }}>
-                  Perbarui informasi kontak dan data diri akun Anda
+                  Perbarui informasi kontak dan data diri akunmu
                 </p>
               </div>
               <button
@@ -3755,7 +3798,7 @@ function EditProfileModal({
               Konfirmasi Perubahan Profil
             </h3>
             <p style={{ fontSize: 13, color: '#696969', lineHeight: 1.5, marginBottom: 20 }}>
-              Apakah Anda yakin ingin menyimpan perubahan data profil ini?
+              Apakah kamu yakin ingin menyimpan perubahan data profil ini?
             </p>
 
             <div
@@ -3843,32 +3886,72 @@ function AkunTab({
     return () => clearTimeout(timer);
   }, []);
 
-  const skeletonRows = [
-    { labelW: 82, valW: 150 },
-    { labelW: 118, valW: 175 },
-    { labelW: 126, valW: 215 },
-    { labelW: 132, valW: 145 },
-    { labelW: 112, valW: 128 },
+  const skeletonCards = [
+    { labelW: 96, valW: 164 },
+    { labelW: 108, valW: 196 },
+    { labelW: 116, valW: 138 },
+    { labelW: 100, valW: 132 },
+  ];
+
+  const profileFields = [
+    { label: 'Nama Lengkap', value: profile.name || '-', isEmail: false },
+    { label: 'Email Terdaftar', value: profile.email || '-', isEmail: true },
+    { label: 'Nomor WhatsApp', value: profile.phone || '-', isEmail: false },
+    { label: 'Kota / Wilayah', value: profile.city || '-', isEmail: false },
   ];
 
   return (
     <div style={{ width: '100%', minWidth: 0 }}>
-      <h2 style={{ fontSize: 22, fontWeight: 700, color: '#141413', marginBottom: 6 }}>
-        Akun Saya
-      </h2>
-      <p
-        className="whitespace-normal break-words"
+      {/* Header Kartu: Judul di Kiri + Tombol Ubah Profil di Pojok Kanan Atas */}
+      <div
         style={{
-          fontSize: 13,
-          color: '#696969',
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 14,
           marginBottom: 24,
-          lineHeight: 1.5,
-          whiteSpace: 'normal',
-          overflowWrap: 'break-word',
         }}
       >
-        Informasi profil pribadi dan ID keanggotaan Anda di dinail.co
-      </p>
+        <div style={{ minWidth: 0 }}>
+          <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em', color: '#141413', margin: 0 }}>
+            Akun Saya
+          </h2>
+          <p
+            className="whitespace-normal break-words"
+            style={{
+              fontSize: 13,
+              color: '#696969',
+              margin: '4px 0 0',
+              lineHeight: 1.5,
+              whiteSpace: 'normal',
+              overflowWrap: 'break-word',
+            }}
+          >
+            Informasi profil pribadi dan ID keanggotaanmu di dinail.co.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn-primary profil-mobile-full-btn"
+          onClick={onOpenEdit}
+          style={{
+            padding: '10px 20px',
+            fontSize: 13,
+            fontWeight: 600,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            flexShrink: 0,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <IconEdit size={14} />
+          </span>
+          <span>Ubah Profil</span>
+        </button>
+      </div>
 
       <AnimatePresence mode="wait">
         {isLoading ? (
@@ -3886,15 +3969,14 @@ function AkunTab({
                 style={{
                   background: '#FFF7F3',
                   border: '1.5px solid #FDDCC8',
-                  borderRadius: 14,
+                  borderRadius: 16,
                   padding: '16px 20px',
-                  marginBottom: 28,
+                  marginBottom: 20,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
                   gap: 12,
-                  maxWidth: 680,
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -3905,31 +3987,26 @@ function AkunTab({
               </div>
             )}
 
-            {/* Flat List Skeleton (5 Baris) */}
-            <div style={{ maxWidth: 680, width: '100%', minWidth: 0 }}>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                {skeletonRows.map((row, idx, arr) => (
-                  <div
-                    key={`akun-skel-row-${idx}`}
-                    className="akun-info-row"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '18px 0',
-                      borderBottom: idx === arr.length - 1 ? 'none' : '1px solid #EAE6E1',
-                      gap: 16,
-                    }}
-                  >
-                    <Skeleton style={{ width: row.labelW, height: 14, borderRadius: 6 }} />
-                    <Skeleton style={{ width: row.valW, maxWidth: '100%', height: 16, borderRadius: 6 }} />
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ marginTop: 28 }}>
-                <Skeleton className="profil-mobile-full-btn" style={{ width: 152, height: 44, borderRadius: 999 }} />
-              </div>
+            {/* Grid 2x2 Skeleton (4 Kotak) */}
+            <div className="akun-profile-grid grid grid-cols-1 md:grid-cols-2 gap-4">
+              {skeletonCards.map((card, idx) => (
+                <div
+                  key={`akun-skel-card-${idx}`}
+                  className="rounded-2xl border border-[#ECE6E0] bg-[#FAF8F5]/60 p-4"
+                  style={{
+                    borderRadius: 16,
+                    border: '1px solid #ECE6E0',
+                    backgroundColor: 'rgba(250, 248, 245, 0.65)',
+                    padding: '16px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <Skeleton style={{ width: card.labelW, height: 12, borderRadius: 5 }} />
+                  <Skeleton style={{ width: card.valW, maxWidth: '100%', height: 16, borderRadius: 6 }} />
+                </div>
+              ))}
             </div>
           </motion.div>
         ) : (
@@ -3945,20 +4022,19 @@ function AkunTab({
                 style={{
                   background: '#FFF7F3',
                   border: '1.5px solid #FDDCC8',
-                  borderRadius: 14,
+                  borderRadius: 16,
                   padding: '16px 20px',
-                  marginBottom: 28,
+                  marginBottom: 20,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
                   gap: 12,
-                  maxWidth: 680,
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: '#767676', textTransform: 'uppercase' }}>
-                    ID Pengguna Terdaftar
+                  <span style={{ fontSize: 11, fontWeight: 600, color: '#767676', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    ID PENGGUNA TERDAFTAR
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3, flexWrap: 'wrap' }}>
                     <span
@@ -3992,69 +4068,54 @@ function AkunTab({
               </div>
             )}
 
-            {/* Flat List Data Profil */}
-            <div style={{ maxWidth: 680, width: '100%', minWidth: 0 }}>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                {[
-                  { label: 'ID User', value: userId || 'DNL-USR-8492', isMonospace: true },
-                  { label: 'Nama Lengkap', value: profile.name },
-                  { label: 'Email Terdaftar', value: profile.email },
-                  { label: 'Nomor WhatsApp', value: profile.phone || '-' },
-                  { label: 'Kota / Wilayah', value: profile.city || '-' },
-                ].map((item, idx, arr) => (
-                  <div
-                    key={item.label}
-                    className="akun-info-row"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '18px 0',
-                      borderBottom: idx === arr.length - 1 ? 'none' : '1px solid #EAE6E1',
-                      gap: 16,
-                    }}
-                  >
-                    <span className="akun-info-label" style={{ fontSize: 13, color: '#696969', flexShrink: 0 }}>
-                      {item.label}
-                    </span>
-                    <div
-                      className="akun-info-value-wrap"
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'right', minWidth: 0 }}
-                    >
-                      <span
-                        className="akun-info-value"
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 600,
-                          color: '#141413',
-                          fontFamily: item.isMonospace ? 'monospace' : 'inherit',
-                          wordBreak: 'break-word',
-                        }}
-                      >
-                        {item.value}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Tombol Ubah Profil langsung di bawah list informasi */}
-              <div style={{ marginTop: 28 }}>
-                <button
-                  className="btn-primary profil-mobile-full-btn"
-                  onClick={onOpenEdit}
+            {/* Grid 2x2 Informasi Profil (Tanpa duplikasi ID User) */}
+            <div className="akun-profile-grid grid grid-cols-1 md:grid-cols-2 gap-4">
+              {profileFields.map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-2xl border border-[#ECE6E0] bg-[#FAF8F5]/60 p-4"
                   style={{
-                    padding: '12px 28px',
-                    fontSize: 14,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
+                    borderRadius: 16,
+                    border: '1px solid #ECE6E0',
+                    backgroundColor: 'rgba(250, 248, 245, 0.72)',
+                    padding: '16px 18px',
+                    minWidth: 0,
+                    overflow: 'hidden',
                   }}
                 >
-                  <IconEdit size={14} />
-                  <span>Ubah Profil</span>
-                </button>
-              </div>
+                  <p
+                    className="text-xs text-neutral-500 mb-1"
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 500,
+                      color: '#737373',
+                      margin: '0 0 5px',
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {item.label}
+                  </p>
+                  <p
+                    className={
+                      item.isEmail
+                        ? 'text-sm font-semibold text-[#141413] break-all'
+                        : 'text-sm font-semibold text-[#141413] break-words'
+                    }
+                    title={item.value}
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 600,
+                      color: '#141413',
+                      margin: 0,
+                      lineHeight: 1.4,
+                      wordBreak: item.isEmail ? 'break-all' : 'break-word',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {item.value}
+                  </p>
+                </div>
+              ))}
             </div>
           </motion.div>
         )}
@@ -4953,28 +5014,21 @@ function ProfileContent() {
                   >
                     {displayName}
                   </p>
-                  <button
-                    onClick={() => {
-                      setActiveMenu('akun');
-                      setIsEditProfileOpen(true);
-                    }}
+                  <p
+                    className="truncate text-xs text-neutral-500"
+                    title={profile.email || currentUser.email || ''}
                     style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: 0,
+                      margin: 0,
                       fontSize: 12,
-                      color: '#696969',
-                      fontFamily: 'inherit',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      transition: 'color 0.2s',
+                      fontWeight: 400,
+                      color: '#737373',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                     }}
                   >
-                    <IconEdit size={12} />
-                    <span>Ubah Profil</span>
-                  </button>
+                    {profile.email || currentUser.email || (isOwnerRole ? 'Owner' : isAdminRole ? 'Admin' : 'Member')}
+                  </p>
                 </div>
               </div>
 
@@ -5099,33 +5153,33 @@ function ProfileContent() {
                 {isAdminRole && (
                   <Link
                     href="/admin"
+                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold mt-2"
                     style={{
-                      display: 'block',
-                      fontSize: 13,
-                      color: '#F37338',
+                      marginTop: 10,
+                      width: '100%',
+                      padding: '10px 16px',
+                      fontSize: 12,
                       fontWeight: 600,
-                      textDecoration: 'none',
-                      padding: '5px 0',
-                      transition: 'opacity 0.2s',
+                      textAlign: 'center',
                     }}
                   >
-                    Dashboard Admin
+                    <span>Dashboard Admin</span>
                   </Link>
                 )}
                 {isOwnerRole && (
                   <Link
                     href="/owner"
+                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold mt-2"
                     style={{
-                      display: 'block',
-                      fontSize: 13,
-                      color: '#F37338',
+                      marginTop: 10,
+                      width: '100%',
+                      padding: '10px 16px',
+                      fontSize: 12,
                       fontWeight: 600,
-                      textDecoration: 'none',
-                      padding: '5px 0',
-                      transition: 'opacity 0.2s',
+                      textAlign: 'center',
                     }}
                   >
-                    Dashboard Owner
+                    <span>Dashboard Owner</span>
                   </Link>
                 )}
               </div>
@@ -5171,7 +5225,7 @@ function ProfileContent() {
       <ConfirmModal
         isOpen={isLogoutConfirmOpen}
         title="Keluar dari Akun?"
-        description="Anda harus masuk kembali untuk mengakses profil, ukuran kuku, dan riwayat konsultasi."
+        description="Kamu harus masuk kembali untuk mengakses profil, ukuran kuku, dan riwayat konsultasimu."
         confirmText="Ya, Keluar"
         variant="danger"
         isLoading={isLoggingOut}

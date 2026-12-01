@@ -3,15 +3,21 @@
 import { useState, useMemo } from 'react';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'motion/react';
-import Skeleton from '@/components/Skeleton';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import {
+  DashboardReveal,
+  OrderStatusSkeleton,
+} from '@/components/dashboard/DashboardMotionSkeleton';
 import {
   type AdminOrder,
   type AdminOrderStatus,
+  ADMIN_STATUS_LABEL,
+  ADMIN_STATUS_TABS,
   CopyPill,
   IconInboxEmpty,
   normalizeOrderStatus,
   patchConsultationWithAuth,
+  sortOrdersNewestFirst,
 } from '@/components/dashboard/dashboardShared';
 
 export interface OrderStatusViewProps {
@@ -22,11 +28,60 @@ export interface OrderStatusViewProps {
   layoutIdPrefix?: string;
 }
 
+const ORDERS_PER_PAGE = 10;
+
 const ADMIN_QUICK_FEEDBACKS = [
   'Ukuran kuku & foto sudah sesuai.',
   'Foto kurang jelas / koin tidak terbaca, mohon unggah ulang di menu Ukuran Kuku.',
   'Ukuran disesuaikan berdasarkan foto.',
 ] as const;
+
+function getOrderPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 6) return Array.from({ length: total }, (_, i) => i + 1);
+  if (current <= 3) return [1, 2, 3, 4, 'ellipsis', total];
+  if (current >= total - 2) return [1, 'ellipsis', total - 3, total - 2, total - 1, total];
+  return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', total];
+}
+
+function splitSubmittedDateTime(raw: string): { dateLabel: string; timeLabel: string } {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { dateLabel: '-', timeLabel: '' };
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx !== -1) {
+    return {
+      dateLabel: trimmed.slice(0, commaIdx).trim(),
+      timeLabel: trimmed.slice(commaIdx + 1).trim(),
+    };
+  }
+  const spaceTimeMatch = trimmed.match(/^(.+?)\s+(\d{1,2}[:.]\d{2}(?:\s*[APap][Mm])?)$/);
+  if (spaceTimeMatch) {
+    return {
+      dateLabel: spaceTimeMatch[1].trim(),
+      timeLabel: spaceTimeMatch[2].trim(),
+    };
+  }
+  return { dateLabel: trimmed, timeLabel: '' };
+}
+
+function getStatusBadgeTheme(status: AdminOrderStatus): {
+  bg: string;
+  color: string;
+  border: string;
+} {
+  switch (status) {
+    case 'siap_checkout':
+      return { bg: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' };
+    case 'proses':
+      return { bg: '#FFF5EF', color: '#F37338', border: '1px solid #FDDCC8' };
+    case 'selesai':
+      return { bg: '#F4F4F5', color: '#141413', border: '1px solid #D4D4D8' };
+    case 'dibatalkan':
+      return { bg: '#FFF1F2', color: '#E11D48', border: '1px solid #FECDD3' };
+    case 'menunggu':
+    default:
+      return { bg: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' };
+  }
+}
 
 export default function OrderStatusView({
   orders,
@@ -36,65 +91,90 @@ export default function OrderStatusView({
   layoutIdPrefix = 'admin',
 }: OrderStatusViewProps) {
   const [orderStatusFilter, setOrderStatusFilter] = useState<'Semua' | AdminOrderStatus>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
 
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      if (orderStatusFilter === 'Semua') return true;
-      return normalizeOrderStatus(o.status) === orderStatusFilter;
-    });
-  }, [orders, orderStatusFilter]);
+  const sortedOrders = useMemo(() => sortOrdersNewestFirst(orders), [orders]);
 
   const orderCounts = useMemo(() => {
-    let antrian = 0;
-    let disetujui = 0;
-    let ditolak = 0;
-    orders.forEach((o) => {
-      const s = normalizeOrderStatus(o.status);
-      if (s === 'Antrian') antrian++;
-      else if (s === 'Disetujui') disetujui++;
-      else if (s === 'Ditolak') ditolak++;
-    });
-    return {
-      Semua: orders.length,
-      Antrian: antrian,
-      Disetujui: disetujui,
-      Ditolak: ditolak,
+    const counts: Record<'Semua' | AdminOrderStatus, number> = {
+      Semua: sortedOrders.length,
+      menunggu: 0,
+      proses: 0,
+      siap_checkout: 0,
+      selesai: 0,
+      dibatalkan: 0,
     };
-  }, [orders]);
+    sortedOrders.forEach((o) => {
+      const s = normalizeOrderStatus(o.status);
+      counts[s] += 1;
+    });
+    return counts;
+  }, [sortedOrders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedOrders.filter((o) => {
+      const matchStatus =
+        orderStatusFilter === 'Semua' || normalizeOrderStatus(o.status) === orderStatusFilter;
+      if (!matchStatus) return false;
+      if (!q) return true;
+      const idMatch = o.consultationId.toLowerCase().includes(q);
+      const nameMatch = (o.customerName || '').toLowerCase().includes(q);
+      return idMatch || nameMatch;
+    });
+  }, [sortedOrders, orderStatusFilter, searchQuery]);
+
+  const totalFiltered = filteredOrders.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / ORDERS_PER_PAGE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safePage - 1) * ORDERS_PER_PAGE;
+  const paginatedOrders = filteredOrders.slice(startIndex, startIndex + ORDERS_PER_PAGE);
+  const paginationItems = getOrderPageNumbers(safePage, totalPages);
+
+  const handleStatusFilterChange = (nextStatus: 'Semua' | AdminOrderStatus) => {
+    setOrderStatusFilter(nextStatus);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
 
   return (
     <>
-      <div
-        className="dashboard-card"
-        style={{
-          backgroundColor: '#FFFFFF',
-          border: '1px solid #ECE6E0',
-          borderRadius: 16,
-          padding: '24px 28px',
-        }}
-      >
-        {/* Header filter */}
+      {isLoading ? (
+        <OrderStatusSkeleton />
+      ) : (
+        <DashboardReveal>
+          <div
+            className="dashboard-card bg-white border border-[#ECE6E0] rounded-2xl"
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 16,
+              padding: '22px 22px',
+            }}
+          >
+        {/* Judul & Subjudul Kartu */}
+        <div style={{ marginBottom: 16 }}>
+          <h3 style={{ fontSize: 15, fontWeight: 600, letterSpacing: '-0.02em', color: '#141413', margin: 0 }}>
+            Daftar Pengajuan Konsultasi &amp; Orderan Masuk
+          </h3>
+          <p style={{ fontSize: 12.5, color: '#71717A', margin: '4px 0 0', lineHeight: 1.5 }}>
+            Data terhubung langsung dari halaman profil customer. Tinjau referensi desain dan perbarui status pesanan dari tabel di bawah.
+          </p>
+        </div>
+
+        {/* Baris Filter Status (Kiri) & Pencarian Cepat (Kanan) */}
         <div
-          className="admin-filter-header flex flex-col sm:flex-row gap-3"
+          className="admin-filter-header flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 20,
-            gap: 16,
-            flexWrap: 'wrap',
+            marginBottom: 18,
           }}
         >
-          <div>
-            <h3 style={{ fontSize: 14, fontWeight: 700, color: '#141413', margin: 0 }}>
-              Daftar Pengajuan Konsultasi &amp; Orderan Masuk
-            </h3>
-            <p style={{ fontSize: 12, color: '#71717A', margin: '3px 0 0' }}>
-              Data terhubung langsung dari halaman profil customer. Klik &ldquo;Lihat Referensi&rdquo; untuk meninjau dan mengubah status.
-            </p>
-          </div>
-
           {/* Dropdown Filter Status (Khusus Mobile & Tablet < 1024px) */}
           <div
             className="block lg:hidden admin-status-dropdown-mobile relative w-full"
@@ -103,7 +183,7 @@ export default function OrderStatusView({
             <select
               aria-label="Filter Status Orderan"
               value={orderStatusFilter}
-              onChange={(e) => setOrderStatusFilter(e.target.value as 'Semua' | AdminOrderStatus)}
+              onChange={(e) => handleStatusFilterChange(e.target.value as 'Semua' | AdminOrderStatus)}
               className="dashboard-select-mobile w-full appearance-none bg-[#FAF9F7] border border-[#EAE6E1] rounded-xl px-3.5 py-2.5 pr-9 text-[13px] font-medium text-[#141413]"
               style={{
                 width: '100%',
@@ -121,9 +201,9 @@ export default function OrderStatusView({
                 outline: 'none',
               }}
             >
-              {(['Semua', 'Antrian', 'Disetujui', 'Ditolak'] as const).map((tab) => (
-                <option key={`mobile-admin-opt-${tab}`} value={tab}>
-                  {tab} ({orderCounts[tab]})
+              {ADMIN_STATUS_TABS.map((tab) => (
+                <option key={`mobile-admin-opt-${tab.key}`} value={tab.key}>
+                  {tab.label} ({orderCounts[tab.key]})
                 </option>
               ))}
             </select>
@@ -147,31 +227,42 @@ export default function OrderStatusView({
             </span>
           </div>
 
-          {/* Filter Status Tabs (Khusus Desktop >= 1024px — Utuh) */}
-          <div className="hidden lg:inline-flex admin-status-tabs scrollbar-hidden" style={{ display: 'flex', background: '#F8F5F2', border: '1px solid #ECE6E0', borderRadius: 10, padding: 3, gap: 2 }}>
-            {(['Semua', 'Antrian', 'Disetujui', 'Ditolak'] as const).map((tab) => {
-              const isActive = orderStatusFilter === tab;
-              const count = orderCounts[tab];
+          {/* Filter Status Tabs (Khusus Desktop >= 1024px) */}
+          <div
+            className="hidden lg:inline-flex admin-status-tabs scrollbar-hidden overflow-x-auto max-w-full min-w-0"
+            style={{
+              background: '#F8F5F2',
+              border: '1px solid #ECE6E0',
+              borderRadius: 10,
+              padding: 3,
+              gap: 2,
+              minWidth: 0,
+            }}
+          >
+            {ADMIN_STATUS_TABS.map((tab) => {
+              const isActive = orderStatusFilter === tab.key;
+              const count = orderCounts[tab.key];
               return (
                 <button
-                  key={tab}
+                  key={tab.key}
                   type="button"
-                  onClick={() => setOrderStatusFilter(tab)}
+                  onClick={() => handleStatusFilterChange(tab.key)}
                   style={{
                     position: 'relative',
                     border: 'none',
                     background: 'transparent',
                     color: isActive ? '#F37338' : '#6B6B6B',
-                    fontWeight: isActive ? 700 : 500,
-                    padding: '6px 12px',
+                    fontWeight: isActive ? 600 : 500,
+                    padding: '6px 10px',
                     borderRadius: 7,
                     fontSize: 12,
                     cursor: 'pointer',
                     transition: 'color 0.15s ease',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 6,
+                    gap: 5,
                     fontFamily: 'inherit',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   {isActive && (
@@ -188,14 +279,14 @@ export default function OrderStatusView({
                       }}
                     />
                   )}
-                  <span style={{ position: 'relative', zIndex: 1 }}>{tab}</span>
+                  <span style={{ position: 'relative', zIndex: 1 }}>{tab.label}</span>
                   <span
                     style={{
                       position: 'relative',
                       zIndex: 1,
                       fontSize: 10,
                       fontWeight: 700,
-                      padding: '1px 6px',
+                      padding: '1px 5.5px',
                       borderRadius: 999,
                       backgroundColor: isActive ? '#F37338' : '#ECE6E0',
                       color: isActive ? '#FFFFFF' : '#6B6B6B',
@@ -207,34 +298,86 @@ export default function OrderStatusView({
               );
             })}
           </div>
+
+          {/* Input Pencarian Cepat */}
+          <div
+            className="admin-search-wrap w-full lg:w-64 relative shrink-0"
+            style={{ position: 'relative' }}
+          >
+            <span
+              style={{
+                position: 'absolute',
+                left: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: '#71717A',
+                pointerEvents: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+              }}
+              aria-hidden="true"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </span>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Cari ID Konsultasi atau nama customer..."
+              aria-label="Cari ID Konsultasi atau nama customer"
+              className="w-full"
+              style={{
+                width: '100%',
+                padding: '8px 30px 8px 34px',
+                fontSize: 12.5,
+                borderRadius: 10,
+                border: '1px solid #E5DFD7',
+                backgroundColor: '#FAF8F5',
+                color: '#141413',
+                outline: 'none',
+                fontFamily: 'inherit',
+                transition: 'border-color 0.18s ease, background-color 0.18s ease',
+              }}
+              onFocus={(e) => {
+                e.currentTarget.style.borderColor = '#F37338';
+                e.currentTarget.style.backgroundColor = '#FFFFFF';
+              }}
+              onBlur={(e) => {
+                e.currentTarget.style.borderColor = '#E5DFD7';
+                e.currentTarget.style.backgroundColor = '#FAF8F5';
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                aria-label="Bersihkan pencarian"
+                style={{
+                  position: 'absolute',
+                  right: 9,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 2,
+                  cursor: 'pointer',
+                  color: '#71717A',
+                  fontSize: 12,
+                  lineHeight: 1,
+                }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Card View Orderan (Khusus Mobile & Tablet < 1024px) */}
         <div className="block lg:hidden admin-orders-cards-mobile space-y-3">
-          {isLoading ? (
-            [0, 1, 2].map((idx) => (
-              <div
-                key={`mobile-order-skel-${idx}`}
-                style={{
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #EAE6E1',
-                  borderRadius: 16,
-                  padding: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Skeleton style={{ width: 150, height: 14, borderRadius: 6 }} />
-                  <Skeleton style={{ width: 72, height: 22, borderRadius: 6 }} />
-                </div>
-                <Skeleton style={{ width: '52%', height: 15, borderRadius: 6 }} />
-                <Skeleton style={{ width: '74%', height: 12, borderRadius: 6 }} />
-                <Skeleton style={{ width: '100%', height: 38, borderRadius: 12, marginTop: 4 }} />
-              </div>
-            ))
-          ) : filteredOrders.length === 0 ? (
+          {filteredOrders.length === 0 ? (
             <div style={{ padding: '40px 14px', textAlign: 'center', border: '1px solid #EAE6E1', borderRadius: 16, backgroundColor: '#FAF9F7' }}>
               <div
                 style={{
@@ -251,18 +394,23 @@ export default function OrderStatusView({
               >
                 <IconInboxEmpty size={24} />
               </div>
-              <h4 style={{ fontSize: 14, fontWeight: 700, color: '#141413', margin: '0 0 4px' }}>
-                {orderStatusFilter === 'Semua'
+              <h4 style={{ fontSize: 14, fontWeight: 600, color: '#141413', margin: '0 0 4px' }}>
+                {searchQuery.trim()
+                  ? 'Pengajuan Tidak Ditemukan'
+                  : orderStatusFilter === 'Semua'
                   ? 'Belum Ada Pengajuan Orderan'
-                  : `Tidak Ada Orderan Berstatus ${orderStatusFilter}`}
+                  : `Tidak Ada Orderan Berstatus ${ADMIN_STATUS_LABEL[orderStatusFilter]}`}
               </h4>
               <p style={{ fontSize: 12, color: '#71717A', maxWidth: 300, margin: '0 auto', lineHeight: 1.5 }}>
-                Pengajuan konsultasi dari customer akan otomatis tampil di sini.
+                {searchQuery.trim()
+                  ? `Tidak ada ID konsultasi atau nama customer yang cocok dengan "${searchQuery.trim()}".`
+                  : 'Pengajuan konsultasi dari customer akan otomatis tampil di sini.'}
               </p>
             </div>
           ) : (
-            filteredOrders.map((ord) => {
+            paginatedOrders.map((ord) => {
               const currentStatusNorm = normalizeOrderStatus(ord.status);
+              const badgeTheme = getStatusBadgeTheme(currentStatusNorm);
               return (
                 <div
                   key={`mobile-card-${ord.consultationId}`}
@@ -288,7 +436,7 @@ export default function OrderStatusView({
                       borderBottom: '1px solid #F3F0EE',
                     }}
                   >
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                    <div className="whitespace-nowrap font-semibold" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, whiteSpace: 'nowrap' }}>
                       <span
                         className="text-[12px] font-mono font-semibold whitespace-nowrap"
                         style={{
@@ -313,21 +461,12 @@ export default function OrderStatusView({
                         letterSpacing: '0.04em',
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
-                        background:
-                          currentStatusNorm === 'Disetujui'
-                            ? '#F0FDF4'
-                            : currentStatusNorm === 'Ditolak'
-                            ? '#FFF1F2'
-                            : '#FFFBEB',
-                        color:
-                          currentStatusNorm === 'Disetujui'
-                            ? '#16A34A'
-                            : currentStatusNorm === 'Ditolak'
-                            ? '#E11D48'
-                            : '#D97706',
+                        background: badgeTheme.bg,
+                        color: badgeTheme.color,
+                        border: badgeTheme.border,
                       }}
                     >
-                      {currentStatusNorm}
+                      {ADMIN_STATUS_LABEL[currentStatusNorm]}
                     </span>
                   </div>
 
@@ -386,62 +525,26 @@ export default function OrderStatusView({
           )}
         </div>
 
-        {/* Table Orderan (Khusus Desktop >= 1024px — Utuh) */}
+        {/* Table Orderan (Khusus Desktop >= 1024px — Muat 100% Tanpa Horizontal Overflow) */}
         <div
           className="hidden lg:block admin-orders-table-desktop w-full overflow-x-auto rounded-2xl border border-[#EAE6E1]"
           style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%', borderRadius: 16, border: '1px solid #EAE6E1' }}
         >
-          <table style={{ width: '100%', minWidth: 740, borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12.5 }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #ECE6E0', color: '#71717A', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>ID Konsultasi</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>Tanggal Masuk</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>Customer</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>Ukuran Kuku</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>Referensi Desain</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>Status</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, textAlign: 'right', whiteSpace: 'nowrap' }}>Aksi</th>
+              <tr style={{ borderBottom: '1px solid #ECE6E0', color: '#71717A', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <th className="pl-4 pr-3 py-3.5" style={{ padding: '12px 12px 12px 16px', fontWeight: 600, whiteSpace: 'nowrap' }}>ID Konsultasi</th>
+                <th className="px-3 py-3.5" style={{ padding: '12px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Tanggal Masuk</th>
+                <th className="px-3 py-3.5 max-w-[170px]" style={{ padding: '12px 12px', fontWeight: 600, whiteSpace: 'nowrap', maxWidth: 170 }}>Customer</th>
+                <th className="px-3 py-3.5 max-w-[130px]" style={{ padding: '12px 12px', fontWeight: 600, whiteSpace: 'nowrap', maxWidth: 130 }}>Ukuran Kuku</th>
+                <th className="px-3 py-3.5" style={{ padding: '12px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Referensi</th>
+                <th className="px-3 py-3.5" style={{ padding: '12px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>Status</th>
+                <th className="pl-3 pr-4 py-3.5 text-right whitespace-nowrap" style={{ padding: '12px 16px 12px 12px', fontWeight: 600, textAlign: 'right', whiteSpace: 'nowrap' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               <AnimatePresence initial={false} mode="popLayout">
-                {isLoading ? (
-                  [0, 1, 2, 3, 4].map((idx) => (
-                    <motion.tr
-                      key={`order-skeleton-${idx}`}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.2, ease: 'easeOut' }}
-                      style={{ borderBottom: '1px solid #ECE6E0' }}
-                    >
-                      <td style={{ padding: '14px' }}>
-                        <Skeleton style={{ width: 148, height: 14, borderRadius: 6 }} />
-                      </td>
-                      <td style={{ padding: '14px' }}>
-                        <Skeleton style={{ width: 92, height: 13, borderRadius: 6 }} />
-                      </td>
-                      <td style={{ padding: '14px' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <Skeleton style={{ width: 118, height: 14, borderRadius: 6 }} />
-                          <Skeleton style={{ width: 152, height: 11, borderRadius: 5 }} />
-                        </div>
-                      </td>
-                      <td style={{ padding: '14px' }}>
-                        <Skeleton style={{ width: 88, height: 13, borderRadius: 6 }} />
-                      </td>
-                      <td style={{ padding: '14px' }}>
-                        <Skeleton style={{ width: 126, height: 32, borderRadius: 999 }} />
-                      </td>
-                      <td style={{ padding: '14px' }}>
-                        <Skeleton style={{ width: 84, height: 22, borderRadius: 6 }} />
-                      </td>
-                      <td style={{ padding: '14px', textAlign: 'right' }}>
-                        <Skeleton style={{ width: 118, height: 32, borderRadius: 999, marginLeft: 'auto' }} />
-                      </td>
-                    </motion.tr>
-                  ))
-                ) : filteredOrders.length === 0 ? (
+                {filteredOrders.length === 0 ? (
                   <motion.tr
                     key="orders-empty-state"
                     initial={{ opacity: 0 }}
@@ -465,19 +568,26 @@ export default function OrderStatusView({
                       >
                         <IconInboxEmpty size={26} />
                       </div>
-                      <h4 style={{ fontSize: 14, fontWeight: 700, color: '#141413', margin: '0 0 4px' }}>
-                        {orderStatusFilter === 'Semua'
+                      <h4 style={{ fontSize: 14, fontWeight: 600, color: '#141413', margin: '0 0 4px' }}>
+                        {searchQuery.trim()
+                          ? 'Pengajuan Tidak Ditemukan'
+                          : orderStatusFilter === 'Semua'
                           ? 'Belum Ada Pengajuan Orderan'
-                          : `Tidak Ada Orderan Berstatus ${orderStatusFilter}`}
+                          : `Tidak Ada Orderan Berstatus ${ADMIN_STATUS_LABEL[orderStatusFilter]}`}
                       </h4>
-                      <p style={{ fontSize: 12, color: '#71717A', maxWidth: 360, margin: '0 auto', lineHeight: 1.5 }}>
-                        Pengajuan konsultasi dari customer akan otomatis tercatat di sini sesuai dengan filter status yang dipilih.
+                      <p style={{ fontSize: 12, color: '#71717A', maxWidth: 380, margin: '0 auto', lineHeight: 1.5 }}>
+                        {searchQuery.trim()
+                          ? `Tidak ada ID konsultasi atau nama customer yang cocok dengan "${searchQuery.trim()}".`
+                          : 'Pengajuan konsultasi dari customer akan otomatis tercatat di sini sesuai dengan filter status yang dipilih.'}
                       </p>
                     </td>
                   </motion.tr>
                 ) : (
-                  filteredOrders.map((ord) => {
+                  paginatedOrders.map((ord) => {
                     const currentStatusNorm = normalizeOrderStatus(ord.status);
+                    const badgeTheme = getStatusBadgeTheme(currentStatusNorm);
+                    const { dateLabel, timeLabel } = splitSubmittedDateTime(ord.submittedAt);
+                    const sizeText = ord.nailSizeSummary || 'Standar M';
                     return (
                       <motion.tr
                         layout
@@ -497,87 +607,170 @@ export default function OrderStatusView({
                           e.currentTarget.style.backgroundColor = 'transparent';
                         }}
                       >
-                        <td style={{ padding: '14px', fontFamily: 'monospace', fontWeight: 600, color: '#141413' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <td
+                          className="pl-4 pr-3 py-3.5 text-xs font-semibold whitespace-nowrap"
+                          style={{
+                            padding: '14px 12px 14px 16px',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            fontVariantNumeric: 'tabular-nums',
+                            letterSpacing: '-0.01em',
+                            color: '#141413',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <div className="inline-flex items-center gap-1 whitespace-nowrap" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                             <span>{ord.consultationId}</span>
                             <CopyPill text={ord.consultationId} />
                           </div>
                         </td>
-                        <td style={{ padding: '14px', color: '#6B6B6B', whiteSpace: 'nowrap' }}>
-                          {ord.submittedAt}
+                        <td
+                          className="px-3 py-3.5 text-xs whitespace-nowrap"
+                          style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}
+                        >
+                          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
+                            <span className="text-xs whitespace-nowrap" style={{ fontSize: 12, color: '#52525B', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                              {dateLabel}
+                            </span>
+                            {timeLabel && (
+                              <span className="text-[11px] text-neutral-400 whitespace-nowrap" style={{ fontSize: 11, color: '#A1A1AA', marginTop: 1, whiteSpace: 'nowrap' }}>
+                                {timeLabel}
+                              </span>
+                            )}
+                          </div>
                         </td>
-                        <td style={{ padding: '14px' }}>
-                          <p style={{ fontWeight: 600, color: '#141413', margin: 0 }}>
-                            {ord.customerName || 'Customer'}
-                          </p>
-                          {ord.notes && (
-                            <p style={{ fontSize: 11, color: '#71717A', margin: '2px 0 0', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              Catatan: &ldquo;{ord.notes}&rdquo;
+                        <td
+                          className="px-3 py-3.5 max-w-[170px]"
+                          style={{ padding: '14px 12px', maxWidth: 170 }}
+                        >
+                          <div style={{ maxWidth: 146, minWidth: 0 }}>
+                            <p
+                              className="truncate"
+                              title={ord.customerName || 'Customer'}
+                              style={{
+                                fontWeight: 600,
+                                color: '#141413',
+                                margin: 0,
+                                fontSize: 12.5,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {ord.customerName || 'Customer'}
                             </p>
-                          )}
+                            {ord.notes && (
+                              <p
+                                className="truncate"
+                                title={ord.notes}
+                                style={{
+                                  fontSize: 11,
+                                  color: '#71717A',
+                                  margin: '2px 0 0',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                Catatan: &ldquo;{ord.notes}&rdquo;
+                              </p>
+                            )}
+                          </div>
                         </td>
-                        <td style={{ padding: '14px', color: '#141413', fontSize: 12 }}>
-                          {ord.nailSizeSummary || 'Standar M'}
-                        </td>
-                        <td style={{ padding: '14px' }}>
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            onClick={() => setSelectedOrder(ord)}
+                        <td
+                          className="px-3 py-3.5 max-w-[130px]"
+                          style={{ padding: '14px 12px', maxWidth: 130 }}
+                        >
+                          <span
+                            className="block truncate text-xs"
+                            title={sizeText}
                             style={{
-                              padding: '7px 16px',
-                              fontSize: 12.5,
+                              display: 'block',
+                              maxWidth: 106,
+                              color: '#141413',
+                              fontSize: 12,
                               fontWeight: 500,
-                              fontFamily: 'inherit',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            <span>Lihat Referensi</span>
-                          </button>
-                        </td>
-                        <td style={{ padding: '14px' }}>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '3px 8px',
-                              borderRadius: 4,
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.04em',
-                              background:
-                                currentStatusNorm === 'Disetujui'
-                                  ? '#F0FDF4'
-                                  : currentStatusNorm === 'Ditolak'
-                                  ? '#FFF1F2'
-                                  : '#FFFBEB',
-                              color:
-                                currentStatusNorm === 'Disetujui'
-                                  ? '#16A34A'
-                                  : currentStatusNorm === 'Ditolak'
-                                  ? '#E11D48'
-                                  : '#D97706',
-                              border:
-                                currentStatusNorm === 'Disetujui'
-                                  ? '1px solid #BBF7D0'
-                                  : currentStatusNorm === 'Ditolak'
-                                  ? '1px solid #FECDD3'
-                                  : '1px solid #FDE68A',
-                            }}
-                          >
-                            {currentStatusNorm}
+                            {sizeText}
                           </span>
                         </td>
-                        <td style={{ padding: '14px', textAlign: 'right' }}>
+                        <td className="px-3 py-3.5 whitespace-nowrap" style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>
                           <button
                             type="button"
-                            className="btn-primary"
                             onClick={() => setSelectedOrder(ord)}
+                            className="text-xs font-medium text-neutral-700 hover:text-[#F37338] bg-[#FAF8F5] border border-[#E5DFD7] px-2.5 py-1 rounded-full whitespace-nowrap inline-flex items-center gap-1.5 transition-colors"
                             style={{
-                              padding: '7px 18px',
-                              fontSize: 12.5,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '4px 10px',
+                              borderRadius: 9999,
+                              backgroundColor: '#FAF8F5',
+                              border: '1px solid #E5DFD7',
+                              color: '#404040',
+                              fontSize: 12,
                               fontWeight: 500,
+                              cursor: 'pointer',
                               fontFamily: 'inherit',
                               whiteSpace: 'nowrap',
+                              transition: 'color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.color = '#F37338';
+                              e.currentTarget.style.borderColor = '#F37338';
+                              e.currentTarget.style.backgroundColor = '#FFF5EF';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#404040';
+                              e.currentTarget.style.borderColor = '#E5DFD7';
+                              e.currentTarget.style.backgroundColor = '#FAF8F5';
+                            }}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <span>Referensi</span>
+                          </button>
+                        </td>
+                        <td className="px-3 py-3.5 whitespace-nowrap" style={{ padding: '14px 12px', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '3px 7.5px',
+                              borderRadius: 6,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.03em',
+                              whiteSpace: 'nowrap',
+                              background: badgeTheme.bg,
+                              color: badgeTheme.color,
+                              border: badgeTheme.border,
+                            }}
+                          >
+                            {ADMIN_STATUS_LABEL[currentStatusNorm]}
+                          </span>
+                        </td>
+                        <td
+                          className="pl-3 pr-4 py-3.5 text-right whitespace-nowrap"
+                          style={{ padding: '14px 16px 14px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}
+                        >
+                          <button
+                            type="button"
+                            className="btn-primary px-3 py-1.5 text-xs whitespace-nowrap rounded-full"
+                            onClick={() => setSelectedOrder(ord)}
+                            style={{
+                              padding: '6px 12px',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              fontFamily: 'inherit',
+                              whiteSpace: 'nowrap',
+                              borderRadius: 9999,
                             }}
                           >
                             <span>Kelola Status</span>
@@ -591,7 +784,102 @@ export default function OrderStatusView({
             </tbody>
           </table>
         </div>
-      </div>
+
+        {/* Info Jumlah & Pagination (10 Baris per Halaman) */}
+        {!isLoading && totalFiltered > 0 && (
+          <div
+            style={{
+              marginTop: 18,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
+            <p style={{ fontSize: 12.5, color: '#71717A', margin: 0, fontWeight: 500 }}>
+              Menampilkan{' '}
+              <strong style={{ color: '#141413', fontWeight: 600 }}>
+                {startIndex + 1}–{Math.min(startIndex + ORDERS_PER_PAGE, totalFiltered)}
+              </strong>{' '}
+              dari <strong style={{ color: '#141413', fontWeight: 600 }}>{totalFiltered}</strong> pengajuan
+            </p>
+
+            {totalPages > 1 && (
+              <nav
+                aria-label="Navigasi halaman orderan"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                }}
+              >
+                <button
+                  type="button"
+                  className="catalog-page-btn"
+                  style={{ width: 36, height: 36, fontSize: 12.5 }}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  aria-label="Sebelumnya"
+                  title="Sebelumnya"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: 'relative', zIndex: 2 }}>
+                    <path d="M19 12H5M12 19l-7-7 7-7" />
+                  </svg>
+                </button>
+
+                {paginationItems.map((entry, idx) =>
+                  entry === 'ellipsis' ? (
+                    <span
+                      key={`admin-page-ellipsis-${idx}`}
+                      aria-hidden="true"
+                      style={{
+                        minWidth: 20,
+                        height: 36,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 12.5,
+                        color: '#71717A',
+                      }}
+                    >
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={`admin-page-${entry}`}
+                      type="button"
+                      className={entry === safePage ? 'catalog-page-btn is-active' : 'catalog-page-btn'}
+                      style={{ width: 36, height: 36, fontSize: 12.5 }}
+                      onClick={() => setCurrentPage(entry)}
+                      aria-current={entry === safePage ? 'page' : undefined}
+                    >
+                      <span style={{ position: 'relative', zIndex: 2 }}>{entry}</span>
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  className="catalog-page-btn"
+                  style={{ width: 36, height: 36, fontSize: 12.5 }}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  aria-label="Berikutnya"
+                  title="Berikutnya"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: 'relative', zIndex: 2 }}>
+                    <path d="M5 12h14M12 5l7 7-7 7" />
+                  </svg>
+                </button>
+              </nav>
+            )}
+          </div>
+        )}
+          </div>
+        </DashboardReveal>
+      )}
 
       {/* ── MODAL POP-UP LIHAT REFERENSI & STATUS ORDERAN ── */}
       <AnimatePresence>
@@ -617,7 +905,7 @@ export default function OrderStatusView({
               };
               setSelectedOrder(null);
               await onOrderSaved(updatedOrder);
-              onShowToast(`Status orderan ${targetOrder.consultationId} berhasil diubah menjadi ${newStatus}!`);
+              onShowToast(`Status orderan ${targetOrder.consultationId} berhasil diperbarui menjadi ${ADMIN_STATUS_LABEL[newStatus]}.`);
             }}
           />
         )}
@@ -652,7 +940,7 @@ function ReferenceDetailModal({
   };
 
   const handleRequestSave = () => {
-    if (selectedStatus === 'Ditolak' && !feedback.trim()) {
+    if (selectedStatus === 'dibatalkan' && !feedback.trim()) {
       setFeedbackError('Feedback / alasan penolakan wajib diisi untuk menginformasikan kepada customer.');
       return;
     }
@@ -677,24 +965,24 @@ function ReferenceDetailModal({
   };
 
   const statusConfirmMeta =
-    selectedStatus === 'Ditolak'
+    selectedStatus === 'dibatalkan'
       ? {
           title: 'Tolak Orderan Ini?',
           description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan ditandai Ditolak dan feedback penolakan akan dikirimkan ke halaman profil customer.`,
           confirmText: 'Ya, Tolak Orderan',
           variant: 'danger' as const,
         }
-      : selectedStatus === 'Disetujui'
+      : selectedStatus === 'siap_checkout'
       ? {
-          title: 'Setujui Orderan Ini?',
-          description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan disetujui dengan estimasi ${estimasiHarga.trim() || 'Rp 145.000'} agar customer dapat melanjutkan checkout.`,
-          confirmText: 'Ya, Setujui Orderan',
+          title: 'Aktifkan Siap Checkout?',
+          description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan ditandai Siap Checkout dengan estimasi ${estimasiHarga.trim() || 'Rp 145.000'} agar customer dapat melanjutkan pembayaran.`,
+          confirmText: 'Ya, Siap Checkout',
           variant: 'primary' as const,
         }
       : {
-          title: 'Simpan Status Antrian?',
-          description: `Status orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan disimpan sebagai Antrian.`,
-          confirmText: 'Ya, Simpan Status',
+          title: `Ubah Status ke ${ADMIN_STATUS_LABEL[selectedStatus]}?`,
+          description: `Status orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan diperbarui menjadi ${ADMIN_STATUS_LABEL[selectedStatus]} di halaman profil customer.`,
+          confirmText: `Ya, Simpan Status`,
           variant: 'primary' as const,
         };
 
@@ -1110,58 +1398,42 @@ function ReferenceDetailModal({
             Pilih Status Orderan
           </h4>
 
-          {/* Status Buttons Segment */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 }}>
-            {(['Antrian', 'Disetujui', 'Ditolak'] as const).map((st) => {
+          {/* Status Buttons Segment (Selaras 5 Tahap dengan Profil Customer) */}
+          <div className="admin-status-picker-grid grid grid-cols-2 sm:grid-cols-5 gap-2" style={{ marginBottom: 16 }}>
+            {(['menunggu', 'proses', 'siap_checkout', 'selesai', 'dibatalkan'] as const).map((st) => {
               const isSelected = selectedStatus === st;
+              const theme = getStatusBadgeTheme(st);
               return (
                 <button
                   key={st}
                   type="button"
                   onClick={() => {
                     setSelectedStatus(st);
-                    if (st !== 'Ditolak') setFeedbackError('');
+                    if (st !== 'dibatalkan') setFeedbackError('');
                   }}
                   style={{
-                    padding: '10px 14px',
+                    padding: '9px 10px',
                     borderRadius: 10,
-                    border: isSelected
-                      ? st === 'Disetujui'
-                        ? '2px solid #16A34A'
-                        : st === 'Ditolak'
-                        ? '2px solid #E11D48'
-                        : '2px solid #F37338'
-                      : '1px solid #ECE6E0',
-                    background: isSelected
-                      ? st === 'Disetujui'
-                        ? '#F0FDF4'
-                        : st === 'Ditolak'
-                        ? '#FFF1F2'
-                        : 'rgba(243, 115, 56, 0.08)'
-                      : '#FFFFFF',
-                    color: isSelected
-                      ? st === 'Disetujui'
-                        ? '#16A34A'
-                        : st === 'Ditolak'
-                        ? '#E11D48'
-                        : '#F37338'
-                      : '#6B6B6B',
+                    border: isSelected ? `2px solid ${theme.color}` : '1px solid #ECE6E0',
+                    background: isSelected ? theme.bg : '#FFFFFF',
+                    color: isSelected ? theme.color : '#6B6B6B',
                     fontWeight: isSelected ? 700 : 500,
-                    fontSize: 13,
+                    fontSize: 12,
                     cursor: 'pointer',
                     fontFamily: 'inherit',
                     transition: 'all 0.15s ease',
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  {st}
+                  {ADMIN_STATUS_LABEL[st]}
                 </button>
               );
             })}
           </div>
 
-          {/* Area Feedback Admin (Tampil saat Disetujui maupun Ditolak, dengan Quick-Fill di atas Textarea) */}
+          {/* Area Feedback Admin */}
           <AnimatePresence initial={false}>
-            {(selectedStatus === 'Disetujui' || selectedStatus === 'Ditolak') && (
+            {selectedStatus !== 'menunggu' && (
               <motion.div
                 key="admin-feedback-section"
                 initial={{ opacity: 0, height: 0 }}
@@ -1174,8 +1446,8 @@ function ReferenceDetailModal({
                 <div
                   style={{
                     padding: '16px 18px',
-                    backgroundColor: selectedStatus === 'Ditolak' ? '#FFF1F2' : '#FAF7F5',
-                    border: selectedStatus === 'Ditolak' ? '1.5px solid #FECDD3' : '1px solid #ECE6E0',
+                    backgroundColor: selectedStatus === 'dibatalkan' ? '#FFF1F2' : '#FAF7F5',
+                    border: selectedStatus === 'dibatalkan' ? '1.5px solid #FECDD3' : '1px solid #ECE6E0',
                     borderRadius: 12,
                     marginBottom: 16,
                   }}
@@ -1184,12 +1456,12 @@ function ReferenceDetailModal({
                     style={{
                       fontSize: 12,
                       fontWeight: 700,
-                      color: selectedStatus === 'Ditolak' ? '#E11D48' : '#141413',
+                      color: selectedStatus === 'dibatalkan' ? '#E11D48' : '#141413',
                       display: 'block',
                       marginBottom: 8,
                     }}
                   >
-                    {selectedStatus === 'Ditolak'
+                    {selectedStatus === 'dibatalkan'
                       ? 'Feedback / Alasan Penolakan ke Customer * (Wajib Diisi)'
                       : 'Feedback Verifikasi ke Customer (Opsional)'}
                   </label>
@@ -1229,7 +1501,7 @@ function ReferenceDetailModal({
                       if (e.target.value.trim()) setFeedbackError('');
                     }}
                     placeholder={
-                      selectedStatus === 'Ditolak'
+                      selectedStatus === 'dibatalkan'
                         ? 'Tuliskan alasan penolakan atau instruksi perbaikan (contoh: Foto kurang jelas / koin tidak terbaca...)'
                         : 'Tuliskan catatan verifikasi ukuran kuku atau instruksi tambahan untuk customer...'
                     }
@@ -1240,7 +1512,7 @@ function ReferenceDetailModal({
                       borderRadius: 8,
                       border: feedbackError
                         ? '1px solid #DC2626'
-                        : selectedStatus === 'Ditolak'
+                        : selectedStatus === 'dibatalkan'
                         ? '1px solid #FECDD3'
                         : '1px solid #E5DDD5',
                       backgroundColor: '#FFFFFF',
@@ -1260,8 +1532,8 @@ function ReferenceDetailModal({
             )}
           </AnimatePresence>
 
-          {/* Area Khusus Jika Disetujui: Link Shopee */}
-          {selectedStatus === 'Disetujui' && (
+          {/* Area Khusus Jika Siap Checkout / Proses / Selesai: Link Shopee */}
+          {(selectedStatus === 'siap_checkout' || selectedStatus === 'proses' || selectedStatus === 'selesai') && (
             <div style={{ marginBottom: 16 }}>
               <label style={{ fontSize: 11, fontWeight: 600, color: '#71717A', display: 'block', marginBottom: 4 }}>
                 Tautan Checkout Shopee (Opsional):
@@ -1313,7 +1585,7 @@ function ReferenceDetailModal({
               }}
             >
               <span>
-                {selectedStatus === 'Ditolak'
+                {selectedStatus === 'dibatalkan'
                   ? 'Kirim Penolakan & Feedback'
                   : 'Simpan Perubahan Status'}
               </span>

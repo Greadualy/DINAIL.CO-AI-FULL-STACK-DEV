@@ -9,7 +9,29 @@ export const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:
 export const LS_KEY_OFFLINE_SALES = 'dinail_offline_sales';
 export const LS_KEY_OFFLINE_BATCHES = 'dinail_offline_batches';
 
-export type AdminOrderStatus = 'Antrian' | 'Disetujui' | 'Ditolak';
+export type AdminOrderStatus =
+  | 'menunggu'
+  | 'proses'
+  | 'siap_checkout'
+  | 'selesai'
+  | 'dibatalkan';
+
+export const ADMIN_STATUS_LABEL: Record<AdminOrderStatus, string> = {
+  menunggu: 'Menunggu Review',
+  proses: 'Proses Desain',
+  siap_checkout: 'Siap Checkout',
+  selesai: 'Selesai',
+  dibatalkan: 'Ditolak',
+};
+
+export const ADMIN_STATUS_TABS: Array<{ key: 'Semua' | AdminOrderStatus; label: string }> = [
+  { key: 'Semua', label: 'Semua' },
+  { key: 'menunggu', label: 'Menunggu Review' },
+  { key: 'proses', label: 'Proses Desain' },
+  { key: 'siap_checkout', label: 'Siap Checkout' },
+  { key: 'selesai', label: 'Selesai' },
+  { key: 'dibatalkan', label: 'Ditolak' },
+];
 
 export interface AdminOrder {
   consultationId: string;
@@ -20,6 +42,7 @@ export interface AdminOrder {
   aiConfidenceScore?: number;
   referenceLink?: string;
   submittedAt: string;
+  createdAtIso?: string;
   status: string;
   serviceType: string;
   designName: string;
@@ -49,6 +72,7 @@ export interface OfflineBatch {
   batchId: string;
   fileName: string;
   importedAt: string;
+  importedAtIso?: string;
   rowCount: number;
   totalNominal: number;
 }
@@ -92,22 +116,100 @@ export function parseNominal(str: string | number | undefined): number {
   return isNaN(val) ? 0 : val;
 }
 
-export function normalizeOrderStatus(status: string): AdminOrderStatus {
-  const s = (status || '').toLowerCase();
-  if (s === 'antrian' || s === 'menunggu' || s === 'pending') return 'Antrian';
-  if (
-    s === 'disetujui' ||
-    s === 'siap_checkout' ||
-    s === 'proses' ||
-    s === 'selesai' ||
-    s === 'confirmed' ||
-    s === 'in_progress' ||
-    s === 'completed'
-  ) {
-    return 'Disetujui';
+const ID_MONTH_LOOKUP: Record<string, number> = {
+  jan: 0, januari: 0,
+  feb: 1, februari: 1,
+  mar: 2, maret: 2,
+  apr: 3, april: 3,
+  mei: 4, may: 4,
+  jun: 5, juni: 5,
+  jul: 6, juli: 6,
+  agu: 7, agt: 7, agustus: 7, aug: 7,
+  sep: 8, sept: 8, september: 8,
+  okt: 9, oktober: 9, oct: 9,
+  nov: 10, november: 10,
+  des: 11, december: 11, desember: 11, dec: 11,
+};
+
+export function parseDashboardTimestamp(dateStr?: string, fallbackCode?: string): number {
+  if (dateStr) {
+    const trimmed = String(dateStr).trim();
+    // 1. Format lokal Indonesia: "27 Nov 2026, 14:30" atau "27 Nov 2026, 14.30" atau "27 Nov 2026"
+    const idMatch = trimmed.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:[,\s]+(\d{1,2})[:.](\d{2}))?/);
+    if (idMatch) {
+      const monthIdx = ID_MONTH_LOOKUP[idMatch[2].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const h = idMatch[4] !== undefined ? Math.min(23, Number(idMatch[4])) : 0;
+        const m = idMatch[5] !== undefined ? Math.min(59, Number(idMatch[5])) : 0;
+        const dt = new Date(Number(idMatch[3]), monthIdx, Number(idMatch[1]), h, m, 0);
+        if (!isNaN(dt.getTime())) return dt.getTime();
+      }
+    }
+
+    // 2. Format DD/MM/YYYY atau DD-MM-YYYY
+    const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[,\s]+(\d{1,2})[:.](\d{2}))?/);
+    if (dmyMatch) {
+      const h = dmyMatch[4] !== undefined ? Math.min(23, Number(dmyMatch[4])) : 0;
+      const m = dmyMatch[5] !== undefined ? Math.min(59, Number(dmyMatch[5])) : 0;
+      const dt = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]), h, m, 0);
+      if (!isNaN(dt.getTime())) return dt.getTime();
+    }
+
+    // 3. ISO timestamp atau Date standar
+    const direct = new Date(trimmed);
+    if (!isNaN(direct.getTime())) return direct.getTime();
   }
-  if (s === 'ditolak' || s === 'dibatalkan' || s === 'cancelled') return 'Ditolak';
-  return 'Antrian';
+
+  // 4. Fallback dari pola ID DNL-KNS-YYYYMMDD-XX
+  if (fallbackCode) {
+    const codeMatch = fallbackCode.match(/(\d{4})(\d{2})(\d{2})-(\d+)/);
+    if (codeMatch) {
+      const dt = new Date(
+        Number(codeMatch[1]),
+        Number(codeMatch[2]) - 1,
+        Number(codeMatch[3]),
+        0,
+        0,
+        Number(codeMatch[4]) % 60
+      );
+      if (!isNaN(dt.getTime())) return dt.getTime();
+    }
+  }
+
+  return 0;
+}
+
+export function sortOrdersNewestFirst(list: AdminOrder[]): AdminOrder[] {
+  return [...list].sort((a, b) => {
+    const tA = a.createdAtIso
+      ? parseDashboardTimestamp(a.createdAtIso, a.consultationId)
+      : parseDashboardTimestamp(a.submittedAt, a.consultationId);
+    const tB = b.createdAtIso
+      ? parseDashboardTimestamp(b.createdAtIso, b.consultationId)
+      : parseDashboardTimestamp(b.submittedAt, b.consultationId);
+    if (tB !== tA) return tB - tA;
+    return b.consultationId.localeCompare(a.consultationId);
+  });
+}
+
+export function normalizeOrderStatus(status: string): AdminOrderStatus {
+  const s = (status || '').trim().toLowerCase();
+  if (s === 'antrian' || s === 'menunggu' || s === 'menunggu review' || s === 'pending' || s === 'need_rephoto') {
+    return 'menunggu';
+  }
+  if (s === 'proses' || s === 'proses desain' || s === 'in_progress') {
+    return 'proses';
+  }
+  if (s === 'siap_checkout' || s === 'siap checkout' || s === 'disetujui' || s === 'confirmed') {
+    return 'siap_checkout';
+  }
+  if (s === 'selesai' || s === 'completed') {
+    return 'selesai';
+  }
+  if (s === 'ditolak' || s === 'dibatalkan' || s === 'cancelled') {
+    return 'dibatalkan';
+  }
+  return 'menunggu';
 }
 
 export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder {
@@ -150,7 +252,8 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
     aiConfidenceScore: c.aiConfidenceScore ?? localNailFallback?.aiConfidenceScore,
     referenceLink: c.referenceLink || undefined,
     submittedAt: `${dateLabel}, ${timeLabel}`,
-    status: normalizeOrderStatus(c.status || 'Antrian'),
+    createdAtIso: c.createdAt,
+    status: normalizeOrderStatus(c.status || 'menunggu'),
     serviceType: c.serviceType || 'Custom Press-On Nails',
     designName: c.designName || 'Custom Press-On Nails',
     variant: c.variant || 'Custom',
@@ -205,7 +308,7 @@ export function loadAllConsultations(): AdminOrder[] {
   } catch (err) {
     console.error('Failed to read consultations:', err);
   }
-  return results.sort((a, b) => b.consultationId.localeCompare(a.consultationId));
+  return sortOrdersNewestFirst(results);
 }
 
 export function saveOrderUpdate(
@@ -324,7 +427,10 @@ export async function fetchConsultationsWithAuth(): Promise<AdminOrder[] | null>
       const backendOrders = json.data.map(mapBackendConsultation);
       const localOrders = loadAllConsultations();
       const existingIds = new Set(backendOrders.map((o: AdminOrder) => o.consultationId));
-      return [...backendOrders, ...localOrders.filter((o) => !existingIds.has(o.consultationId))];
+      return sortOrdersNewestFirst([
+        ...backendOrders,
+        ...localOrders.filter((o) => !existingIds.has(o.consultationId)),
+      ]);
     }
   } catch {
     // Local fallback silently used if backend is temporarily offline
@@ -469,21 +575,22 @@ export function CopyPill({ text }: { text: string }) {
     <button
       type="button"
       onClick={handleCopy}
-      title="Salin ID"
+      title={copied ? 'ID tersalin' : 'Salin ID'}
+      aria-label={copied ? 'ID tersalin' : 'Salin ID'}
       style={{
         background: 'none',
         border: 'none',
         cursor: 'pointer',
-        padding: '2px 4px',
+        padding: 2,
         color: copied ? '#16A34A' : '#767676',
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 3,
-        fontSize: 11,
+        justifyContent: 'center',
+        flexShrink: 0,
+        lineHeight: 1,
       }}
     >
       {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
-      <span>{copied ? 'Tersalin' : ''}</span>
     </button>
   );
 }
