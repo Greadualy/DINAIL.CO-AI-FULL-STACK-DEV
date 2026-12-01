@@ -9,7 +9,7 @@ export interface ConfirmModalProps {
   description: string;
   confirmText?: string;
   cancelText?: string;
-  variant?: 'danger' | 'primary';
+  variant?: 'default' | 'info' | 'primary' | 'warning' | 'danger';
   isLoading?: boolean;
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
@@ -41,12 +41,10 @@ export default function ConfirmModal({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isLoading, onCancel]);
 
-  const isDanger = variant === 'danger';
-  const confirmBg = isDanger ? '#DC2626' : '#F37338';
-  const confirmHoverBg = isDanger ? '#B91C1C' : '#CF4500';
-  const iconBg = isDanger ? '#FEF2F2' : '#FFF5F0';
-  const iconBorder = isDanger ? '#FECACA' : '#FDDCC8';
-  const iconColor = isDanger ? '#DC2626' : '#F37338';
+  const isAlert = variant === 'danger' || variant === 'warning';
+  const iconBg = 'rgba(243, 115, 56, 0.12)';
+  const iconBorder = 'rgba(243, 115, 56, 0.24)';
+  const iconColor = '#F37338';
 
   return (
     <AnimatePresence>
@@ -77,7 +75,7 @@ export default function ConfirmModal({
             alignItems: 'center',
             justifyContent: 'center',
             padding: 16,
-            fontFamily: 'var(--font-primary, Poppins, sans-serif)',
+            fontFamily: 'var(--font-sans), sans-serif',
           }}
         >
           <motion.div
@@ -94,29 +92,30 @@ export default function ConfirmModal({
               borderRadius: 20,
               backgroundColor: '#FFFFFF',
               border: '1px solid #EAE6E1',
-              padding: '26px 24px 22px',
-              boxShadow: '0 24px 56px rgba(20, 20, 19, 0.2)',
+              padding: '28px 24px 24px',
+              boxShadow: '0 24px 56px rgba(20, 20, 19, 0.18)',
               boxSizing: 'border-box',
               textAlign: 'center',
             }}
           >
             {/* Icon Badge */}
             <div
+              className="bg-[#F37338]/12"
               style={{
-                width: 50,
-                height: 50,
+                width: 52,
+                height: 52,
                 borderRadius: '50%',
                 backgroundColor: iconBg,
-                border: `1.5px solid ${iconBorder}`,
+                border: `1px solid ${iconBorder}`,
                 color: iconColor,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                margin: '0 auto 14px',
+                margin: '0 auto 16px',
               }}
               aria-hidden="true"
             >
-              {isDanger ? (
+              {isAlert ? (
                 <svg
                   width="22"
                   height="22"
@@ -154,10 +153,11 @@ export default function ConfirmModal({
               id={titleId}
               style={{
                 fontSize: 17,
-                fontWeight: 700,
+                fontWeight: 600,
+                fontStyle: 'normal',
                 color: '#141413',
                 margin: '0 0 8px',
-                letterSpacing: '-0.02em',
+                letterSpacing: '-0.025em',
                 lineHeight: 1.3,
               }}
             >
@@ -168,7 +168,7 @@ export default function ConfirmModal({
               style={{
                 fontSize: 13,
                 color: '#696969',
-                margin: '0 0 22px',
+                margin: '0 0 24px',
                 lineHeight: 1.55,
               }}
             >
@@ -189,62 +189,33 @@ export default function ConfirmModal({
                 type="button"
                 onClick={onCancel}
                 disabled={isLoading}
-                className="rounded-full"
+                className="btn-secondary rounded-full"
                 style={{
                   flex: '1 1 120px',
+                  minHeight: 42,
                   padding: '10px 18px',
-                  borderRadius: 9999,
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #EAE6E1',
-                  color: '#141413',
                   fontSize: 13.5,
-                  fontWeight: 500,
-                  cursor: isLoading ? 'not-allowed' : 'pointer',
-                  opacity: isLoading ? 0.6 : 1,
+                  fontWeight: 600,
                   fontFamily: 'inherit',
-                  transition: 'background-color 0.15s ease, border-color 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  if (!isLoading) e.currentTarget.style.backgroundColor = '#F8F5F2';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = '#FFFFFF';
                 }}
               >
-                {cancelText}
+                <span>{cancelText}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => void onConfirm()}
                 disabled={isLoading}
-                className="rounded-full"
+                className="btn-primary rounded-full"
                 style={{
                   flex: '1 1 130px',
+                  minHeight: 42,
                   padding: '10px 20px',
-                  borderRadius: 9999,
-                  backgroundColor: confirmBg,
-                  border: 'none',
-                  color: '#FFFFFF',
                   fontSize: 13.5,
                   fontWeight: 600,
                   cursor: isLoading ? 'wait' : 'pointer',
-                  opacity: isLoading ? 0.8 : 1,
                   fontFamily: 'inherit',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  boxShadow: isDanger
-                    ? '0 4px 12px rgba(220, 38, 38, 0.22)'
-                    : '0 4px 12px rgba(243, 115, 56, 0.24)',
-                  transition: 'background-color 0.15s ease, transform 0.12s ease',
-                }}
-                onMouseEnter={(e) => {
-                  if (!isLoading) e.currentTarget.style.backgroundColor = confirmHoverBg;
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = confirmBg;
+                  boxShadow: '0 4px 12px rgba(20, 20, 19, 0.12)',
                 }}
               >
                 {isLoading && (

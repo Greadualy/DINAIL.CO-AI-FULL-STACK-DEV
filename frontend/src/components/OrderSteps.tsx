@@ -51,6 +51,7 @@ interface OrderStep {
   desc: string;
   img: string;
   href: string;
+  requiresAuth?: boolean;
   imagePosition?: string;
   imageScale?: number;
 }
@@ -58,52 +59,58 @@ interface OrderStep {
 const STEPS: OrderStep[] = [
   {
     num: '01',
-    title: 'Login Website',
-    desc: 'Masuk ke akun dinail.co untuk memulai sesi konsultasi pribadi dan menyimpan riwayat ukuran kukumu.',
+    title: 'Buka Website dinail.co',
+    desc: 'Jelajahi inspirasi desain di halaman katalog dan temukan pilihan paket yang sesuai dengan gayamu.',
     img: DINAIL_ASSETS.stepImages[1],
-    href: '/profil',
+    href: '/catalog',
+    requiresAuth: false,
     imagePosition: '40% 62%',
     imageScale: 1.35,
   },
   {
     num: '02',
-    title: 'Pengecekan Ukuran Kuku via Foto',
-    desc: 'Unggah foto jari dan kukumu sesuai panduan di website agar tim kami dapat mengukur size kuku secara akurat.',
+    title: 'Login ke Akunmu',
+    desc: 'Masuk dengan mudah untuk menyimpan profil ukuran kukumu serta memantau riwayat pengajuan konsultasi.',
     img: DINAIL_ASSETS.stepImages[2],
-    href: '/profil?tab=ukuran',
+    href: '/profil',
+    requiresAuth: true,
     imagePosition: '50% 50%',
     imageScale: 1.1,
   },
   {
     num: '03',
-    title: 'Mengisi Data Diri',
-    desc: 'Lengkapi profil dan data diri pemesan untuk pencatatan kartu ukuran dan pengiriman.',
+    title: 'Ukur Kuku Lewat Foto',
+    desc: 'Unggah foto jarimu sesuai panduan di halaman profil agar ukuran press-on nails pas dan presisi di setiap jari.',
     img: DINAIL_ASSETS.stepImages[3],
-    href: '/profil?tab=akun',
+    href: '/profil?tab=ukuran',
+    requiresAuth: true,
     imagePosition: '50% 25%',
   },
   {
     num: '04',
-    title: 'Mengisi Form Konsultasi',
-    desc: 'Pilih bentuk kuku, panjang, warna, serta unggah referensi desain pada form konsultasi yang tersedia.',
+    title: 'Isi Data Diri & Konsultasi',
+    desc: 'Lengkapi informasi kontak, pilih bentuk kuku, dan unggah referensi desain impianmu dalam satu formulir praktis.',
     img: DINAIL_ASSETS.stepImages[4],
     href: '/profil?tab=konsultasi',
+    requiresAuth: true,
     imagePosition: '50% 45%',
   },
   {
     num: '05',
-    title: 'Menunggu Konfirmasi Admin',
-    desc: 'Admin dinail.co akan memverifikasi ukuran kuku dan detail desainmu, lalu memperbarui status pesanan di akunmu.',
+    title: 'Tunggu Verifikasi Admin',
+    desc: 'Tim dinail.co akan meninjau ukuran kuku beserta detail desainmu, lalu memperbarui status pengajuan di profilmu.',
     img: DINAIL_ASSETS.stepImages[5],
     href: '/profil?tab=konsultasi',
+    requiresAuth: true,
     imagePosition: '50% 52%',
   },
   {
     num: '06',
-    title: 'ACC & Pemesanan di Shopee',
-    desc: 'Jika konsultasi telah di-ACC oleh Admin, tombol checkout khusus akan aktif dan kamu dapat menyelesaikan pemesanan melalui Shopee.',
+    title: 'Checkout Aman di Shopee',
+    desc: 'Begitu pengajuanmu disetujui, tautan pemesanan khusus akan aktif untuk melanjutkan pembayaran melalui Shopee.',
     img: DINAIL_ASSETS.stepImages[6],
     href: '/profil?tab=konsultasi',
+    requiresAuth: true,
     imagePosition: '55% 60%',
   },
 ];
@@ -157,7 +164,7 @@ function StepCard({ step, colInRow }: { step: typeof STEPS[0]; colInRow: number 
   const [isPressed, setIsPressed] = useState(false);
 
   const handleStepClick = (e: React.MouseEvent) => {
-    if (!currentUser) {
+    if (step.requiresAuth !== false && !currentUser) {
       e.preventDefault();
       openModal({ redirectAfterLogin: step.href });
     }
@@ -327,10 +334,6 @@ function StepCard({ step, colInRow }: { step: typeof STEPS[0]; colInRow: number 
             lineHeight: 1,
             color: '#141413',
             marginBottom: '10px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '10px',
           }}
         >
           LANGKAH {step.num}
@@ -372,7 +375,7 @@ function MobileStepCard({ step, index }: { step: typeof STEPS[0]; index: number 
   const { currentUser, openModal } = useRole();
 
   const handleStepClick = (e: React.MouseEvent) => {
-    if (!currentUser) {
+    if (step.requiresAuth !== false && !currentUser) {
       e.preventDefault();
       openModal({ redirectAfterLogin: step.href });
     }
@@ -507,10 +510,6 @@ function MobileStepCard({ step, index }: { step: typeof STEPS[0]; index: number 
             lineHeight: 1,
             color: '#141413',
             marginBottom: '6px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
           }}
         >
           LANGKAH {step.num}
@@ -597,9 +596,6 @@ export default function OrderSteps() {
                 lineHeight: 1,
                 color: '#141413',
                 marginBottom: 14,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '10px',
               }}
             >
               TATA CARA PEMESANAN
@@ -609,7 +605,7 @@ export default function OrderSteps() {
               text="6 Langkah Menuju Kuku Cantik & Presisi"
               style={{
                 fontSize: 'clamp(28px, 4vw, 42px)',
-                fontWeight: 500,
+                fontWeight: 600,
                 letterSpacing: '-0.03em',
                 lineHeight: 1.05,
                 color: '#141413',
@@ -628,7 +624,7 @@ export default function OrderSteps() {
               letterSpacing: '-0.01em',
             }}
           >
-            <span>Mulai Alur Sekarang</span>
+            <span>Mulai Sekarang</span>
           </button>
         </div>
 

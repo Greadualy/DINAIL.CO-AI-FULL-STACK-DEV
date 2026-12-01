@@ -57,10 +57,10 @@ export const DINAIL_ASSETS = {
    * Gambar sampul paket Price List (dari Shopee dinail.co) — format .webp
    */
   priceList: {
-    simple:   '/images/pricelist-simple.webp',
-    basic:    '/images/pricelist-basic.webp',
-    classic:  '/images/pricelist-classic.webp',
-    luxury:   '/images/pricelist-luxury.webp',
+    simple: '/images/pricelist-simple.webp',
+    basic: '/images/pricelist-basic.webp',
+    classic: '/images/pricelist-classic.webp',
+    luxury: '/images/pricelist-luxury.webp',
     prestige: '/images/pricelist-prestige.webp',
   },
 
@@ -69,15 +69,15 @@ export const DINAIL_ASSETS = {
    * Jika kosong atau gagal dimuat, komponen otomatis menampilkan ilustrasi SVG kustom.
    */
   nailShapes: {
-    almondShort:     '' as string,
-    almondMedium:    '' as string,
-    ovalShort:       '' as string,
-    ovalMedium:      '' as string,
-    coffinShort:     '' as string,
-    coffinMedium:    '' as string,
-    stilettoLong:    '' as string,
+    almondShort: '' as string,
+    almondMedium: '' as string,
+    ovalShort: '' as string,
+    ovalMedium: '' as string,
+    coffinShort: '' as string,
+    coffinMedium: '' as string,
+    stilettoLong: '' as string,
     squareExtraLong: '' as string,
-    squovalShort:    '' as string,
+    squovalShort: '' as string,
   },
 
   /** Gambar panduan visual untuk pelanggan */

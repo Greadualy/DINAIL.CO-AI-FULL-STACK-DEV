@@ -152,7 +152,7 @@ export default function AdminDashboardPage() {
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: '#F3F0EE',
-          fontFamily: 'var(--font-primary, Poppins, sans-serif)',
+          fontFamily: 'var(--font-sans), sans-serif',
         }}
       >
         <div
@@ -182,7 +182,7 @@ export default function AdminDashboardPage() {
         width: '100%',
         maxWidth: '100%',
         color: '#141413',
-        fontFamily: 'var(--font-primary, Poppins, sans-serif)',
+        fontFamily: 'var(--font-sans), sans-serif',
       }}
     >
       {/* ── 1. SIDEBAR KIRI (Desktop >= 1024px) ── */}
@@ -205,22 +205,9 @@ export default function AdminDashboardPage() {
       >
         {/* Brand / Logo Header */}
         <div style={{ padding: '28px 20px 20px', borderBottom: '1px solid #ECE6E0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+          <div style={{ marginBottom: 6 }}>
             <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>
-              dinail
-            </span>
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                backgroundColor: '#F37338',
-                display: 'inline-block',
-                flexShrink: 0,
-              }}
-            />
-            <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>
-              co
+              dinail.co
             </span>
           </div>
           <span
@@ -429,10 +416,8 @@ export default function AdminDashboardPage() {
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>dinail</span>
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#F37338', display: 'inline-block', flexShrink: 0 }} />
-                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>co</span>
+                  <div style={{ marginBottom: 6 }}>
+                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.03em', color: '#141413' }}>dinail.co</span>
                   </div>
                   <span
                     style={{

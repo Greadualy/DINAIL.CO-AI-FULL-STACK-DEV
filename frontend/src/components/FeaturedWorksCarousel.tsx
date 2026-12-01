@@ -360,7 +360,7 @@ export default function FeaturedWorksCarousel() {
             text="Desain Pilihan yang Paling Dicari."
             style={{
               fontSize: 'clamp(26px, 4vw, 40px)',
-              fontWeight: 500,
+              fontWeight: 600,
               letterSpacing: '-0.03em',
               lineHeight: 1.08,
               color: '#141413',

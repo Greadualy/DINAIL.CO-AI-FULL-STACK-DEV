@@ -276,9 +276,6 @@ export default function TestimonialCarousel() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: 14,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}
           >
             PENILAIAN &amp; CERITA PELANGGAN
@@ -288,7 +285,7 @@ export default function TestimonialCarousel() {
             text="Kuku Sempurna, Hati Bahagia."
             style={{
               fontSize: 'clamp(28px, 4.5vw, 42px)',
-              fontWeight: 500,
+              fontWeight: 600,
               letterSpacing: '-0.03em',
               color: '#141413',
               lineHeight: 1.05,
@@ -438,7 +435,6 @@ export default function TestimonialCarousel() {
                       style={{
                         fontSize: '14px',
                         fontWeight: 400,
-                        fontStyle: 'italic',
                         lineHeight: 1.58,
                         color: '#262627',
                         display: '-webkit-box',
@@ -609,7 +605,6 @@ export default function TestimonialCarousel() {
               style={{
                 fontSize: '15px',
                 fontWeight: 400,
-                fontStyle: 'italic',
                 lineHeight: 1.6,
                 color: '#262627',
                 marginBottom: 20,

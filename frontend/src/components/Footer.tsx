@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useRole } from '@/context/RoleContext';
 
@@ -139,8 +138,6 @@ const SOCIAL_ITEMS: Array<{
 
 export default function Footer() {
   const { currentUser, openModal } = useRole();
-  const [localeOpen, setLocaleOpen] = useState(false);
-  const [selectedLocale, setSelectedLocale] = useState('ID (Indonesia)');
 
   const handleProtectedLinkClick = (e: React.MouseEvent, href: string) => {
     if (href.startsWith('/profil') && !currentUser) {
@@ -192,14 +189,7 @@ export default function Footer() {
         >
           {/* Brand Logo & Short Editorial Headline */}
           <div className="footer-brand-col">
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                marginBottom: 16,
-              }}
-            >
+            <div style={{ marginBottom: 16 }}>
               <span
                 style={{
                   fontSize: '20px',
@@ -208,37 +198,17 @@ export default function Footer() {
                   color: '#FFFFFF',
                 }}
               >
-                dinail
-              </span>
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  backgroundColor: '#F37338',
-                  display: 'inline-block',
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                style={{
-                  fontSize: '20px',
-                  fontWeight: 700,
-                  letterSpacing: '-0.03em',
-                  color: '#FFFFFF',
-                }}
-              >
-                co
+                dinail.co
               </span>
             </div>
 
             <h2
               style={{
                 fontSize: '21px',
-                fontWeight: 500,
+                fontWeight: 600,
+                fontStyle: 'normal',
                 lineHeight: 1.4,
-                letterSpacing: '-0.02em',
+                letterSpacing: '-0.03em',
                 color: '#FFFFFF',
                 marginBottom: '12px',
                 maxWidth: 340,
@@ -466,144 +436,41 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Sisi Kanan: Locale Pill Selector + 4 Solid White Social SVG Icons */}
+          {/* Sisi Kanan: 4 Solid White Social SVG Icons */}
           <div
             className="footer-bottom-right"
             style={{
               display: 'flex',
-              flexWrap: 'wrap',
               alignItems: 'center',
-              gap: '28px',
+              gap: '18px',
             }}
           >
-            {/* Pill Selector Lokasi/Bahasa */}
-            <div style={{ position: 'relative' }}>
-              <button
-                type="button"
-                onClick={() => setLocaleOpen((prev) => !prev)}
-                aria-expanded={localeOpen}
-                aria-label="Pilih lokasi dan bahasa"
+            {SOCIAL_ITEMS.map((social) => (
+              <a
+                key={social.type}
+                href={social.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={social.name}
                 style={{
-                  border: '1px solid rgba(255, 255, 255, 0.7)',
-                  borderRadius: '999px',
-                  padding: '8px 18px',
-                  minWidth: '215px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '12px',
-                  backgroundColor: 'transparent',
+                  justifyContent: 'center',
                   color: '#FFFFFF',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  whiteSpace: 'nowrap',
-                  cursor: 'pointer',
-                  transition: 'border-color 0.2s ease, background-color 0.2s ease',
+                  transition: 'opacity 0.2s ease, transform 0.2s ease',
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = '#FFFFFF';
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
+                  e.currentTarget.style.opacity = '0.72';
+                  e.currentTarget.style.transform = 'translateY(-1px)';
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.7)';
-                  e.currentTarget.style.backgroundColor = 'transparent';
+                  e.currentTarget.style.opacity = '1';
+                  e.currentTarget.style.transform = 'translateY(0)';
                 }}
               >
-                <span>{selectedLocale}</span>
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    display: 'block',
-                    transform: localeOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.2s ease',
-                  }}
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-
-              {localeOpen && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: 'calc(100% + 8px)',
-                    left: 0,
-                    right: 0,
-                    backgroundColor: '#222220',
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
-                    borderRadius: '18px',
-                    padding: '6px',
-                    boxShadow: '0px 12px 32px rgba(0, 0, 0, 0.35)',
-                    zIndex: 20,
-                  }}
-                >
-                  {['ID (Indonesia)', 'EN (English)'].map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => {
-                        setSelectedLocale(opt);
-                        setLocaleOpen(false);
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '8px 14px',
-                        borderRadius: '12px',
-                        border: 'none',
-                        backgroundColor:
-                          selectedLocale === opt ? 'rgba(255, 255, 255, 0.12)' : 'transparent',
-                        color: '#FFFFFF',
-                        fontSize: '12.5px',
-                        fontWeight: selectedLocale === opt ? 600 : 400,
-                        whiteSpace: 'nowrap',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 4 Solid White Social SVG Icons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
-              {SOCIAL_ITEMS.map((social) => (
-                <a
-                  key={social.type}
-                  href={social.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={social.name}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#FFFFFF',
-                    transition: 'opacity 0.2s ease, transform 0.2s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.opacity = '0.72';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.opacity = '1';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                  }}
-                >
-                  <SocialIcon type={social.type} />
-                </a>
-              ))}
-            </div>
+                <SocialIcon type={social.type} />
+              </a>
+            ))}
           </div>
         </div>
       </div>

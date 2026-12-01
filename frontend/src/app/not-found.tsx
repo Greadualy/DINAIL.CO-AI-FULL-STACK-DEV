@@ -12,7 +12,7 @@ export default function NotFound() {
         display: 'flex',
         flexDirection: 'column',
         color: '#141413',
-        fontFamily: "var(--font-poppins), 'Poppins', sans-serif",
+        fontFamily: 'var(--font-sans), sans-serif',
       }}
     >
       <Navbar />
@@ -38,7 +38,7 @@ export default function NotFound() {
             alignItems: 'center',
           }}
         >
-          {/* Eyebrow Label dengan Dot Oranye */}
+          {/* Eyebrow Label */}
           <p
             style={{
               fontSize: '12.5px',
@@ -48,9 +48,6 @@ export default function NotFound() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: '20px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}
           >
             HALAMAN TIDAK DITEMUKAN
@@ -76,7 +73,8 @@ export default function NotFound() {
           <h1
             style={{
               fontSize: 'clamp(24px, 3.6vw, 34px)',
-              fontWeight: 500,
+              fontWeight: 600,
+              fontStyle: 'normal',
               lineHeight: 1.2,
               letterSpacing: '-0.03em',
               color: '#141413',

@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import RevealTitle from '@/components/RevealTitle';
@@ -16,16 +18,35 @@ import {
   type CatalogDesignItem,
 } from '@/data/catalogData';
 
+gsap.registerPlugin(ScrollTrigger);
+
 // PAGE COMPONENT
+
+const ITEMS_PER_PAGE = 12;
+
+function getPaginationItems(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 6) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  if (currentPage <= 3) {
+    return [1, 2, 3, 4, 'ellipsis', totalPages];
+  }
+  if (currentPage >= totalPages - 2) {
+    return [1, 'ellipsis', totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+  return [1, 'ellipsis', currentPage - 1, currentPage, currentPage + 1, 'ellipsis', totalPages];
+}
 
 export default function CatalogPage() {
   const { currentUser, openModal } = useRole();
   const [activeCategory, setActiveCategory] = useState<MainCategory>('Semua');
+  const [currentPage, setCurrentPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<CatalogDesignItem | null>(null);
   const [isTierDropdownOpen, setIsTierDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tierDropdownRef = useRef<HTMLDivElement | null>(null);
+  const catalogGridTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -60,15 +81,54 @@ export default function CatalogPage() {
     }, 360);
   };
 
+  const scrollToCatalogGridTop = () => {
+    if (typeof window === 'undefined' || !catalogGridTopRef.current) return;
+    window.requestAnimationFrame(() => {
+      if (!catalogGridTopRef.current) return;
+      const rect = catalogGridTopRef.current.getBoundingClientRect();
+      const targetTop = Math.max(0, rect.top + window.scrollY - 104);
+      window.scrollTo({ top: targetTop, behavior: 'smooth' });
+    });
+  };
+
   const handleCategoryChange = (cat: MainCategory) => {
     if (cat === activeCategory) return;
     setActiveCategory(cat);
+    setCurrentPage(1);
     triggerLoading();
+    scrollToCatalogGridTop();
   };
 
   const filteredDesigns = CATALOG_DESIGNS.filter(
     (item) => activeCategory === 'Semua' || item.category === activeCategory
   );
+
+  const totalItems = filteredDesigns.length;
+  const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), Math.max(1, totalPages));
+  const startIndex = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+  const paginatedDesigns = filteredDesigns.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const paginationItems = getPaginationItems(safeCurrentPage, totalPages);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const rafId = window.requestAnimationFrame(() => {
+      ScrollTrigger.refresh();
+    });
+    const timer = setTimeout(() => {
+      ScrollTrigger.refresh();
+    }, 260);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      clearTimeout(timer);
+    };
+  }, [isLoading, activeCategory, safeCurrentPage]);
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages || nextPage === safeCurrentPage) return;
+    setCurrentPage(nextPage);
+    scrollToCatalogGridTop();
+  };
 
   const buildConsultHref = (item: CatalogDesignItem) =>
     `/profil?tab=konsultasi&design=${encodeURIComponent(item.name)}&category=${encodeURIComponent(item.category)}`;
@@ -98,7 +158,10 @@ export default function CatalogPage() {
         <div style={{ maxWidth: 1200, margin: '0 auto', textAlign: 'center' }}>
           <div className="catalog-header-intro">
           {/* Eyebrow Label */}
-          <p
+          <motion.p
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.04 }}
             style={{
               fontSize: '13px',
               fontWeight: 700,
@@ -107,31 +170,33 @@ export default function CatalogPage() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: 16,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}
           >
-            KOLEKSI DESAIN DINAIL.CO
-          </p>
+            KOLEKSI DESAIN
+          </motion.p>
 
           {/* Headline (H1) */}
           <RevealTitle
             as="h1"
-            text="Eksplorasi Desain Kuku Sesuai Karaktermu."
+            text="Temukan Desain Kuku"
+            italicText="yang Mewakili Karaktermu."
             style={{
               fontSize: 'clamp(32px, 5vw, 56px)',
-              fontWeight: 500,
+              fontWeight: 600,
               letterSpacing: '-0.03em',
               lineHeight: 1.05,
               color: '#141413',
               maxWidth: 780,
               margin: '0 auto 18px',
+              textWrap: 'balance',
             }}
           />
 
           {/* Subtitle */}
-          <p
+          <motion.p
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.16 }}
             style={{
               fontSize: 17,
               fontWeight: 400,
@@ -141,12 +206,18 @@ export default function CatalogPage() {
               margin: '0 auto 40px',
             }}
           >
-            Pilih inspirasi desain favorit dari 4 kategori tier kustom dinail.co, atau ajukan referensi desain kustom impianmu saat sesi konsultasi.
-          </p>
+            Pilih inspirasi dari koleksi kami, atau bawa referensi desainmu sendiri saat sesi konsultasi.
+          </motion.p>
           </div>
 
           {/* 2A. MOBILE TIER DROPDOWN (< 640px) */}
-          <div ref={tierDropdownRef} className="block sm:hidden mobile-tier-dropdown-wrap">
+          <motion.div
+            ref={tierDropdownRef}
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.24 }}
+            className="block sm:hidden mobile-tier-dropdown-wrap"
+          >
             <button
               type="button"
               onClick={() => setIsTierDropdownOpen((prev) => !prev)}
@@ -249,29 +320,21 @@ export default function CatalogPage() {
                         }}
                       >
                         <span>{cat}</span>
-                        {isActive && (
-                          <span
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: '50%',
-                              backgroundColor: '#F37338',
-                            }}
-                            aria-hidden="true"
-                          />
-                        )}
                       </button>
                     );
                   })}
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
+          </motion.div>
 
           {/* 2B. MAIN CATEGORY FILTER TABS (FULL-PILL — >= 640px) */}
-          <div
+          <motion.div
             role="tablist"
             aria-label="Filter Kategori Desain"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.24 }}
             className="hidden sm:flex catalog-filter-tabs scrollbar-hidden"
             style={{
               display: 'flex',
@@ -309,38 +372,30 @@ export default function CatalogPage() {
                 </button>
               );
             })}
-          </div>
+          </motion.div>
         </div>
       </section>
 
       {/* 4. CATALOG GRID SECTION */}
       <section className="catalog-grid-section" style={{ paddingTop: 12, paddingBottom: 112, paddingLeft: 24, paddingRight: 24 }}>
-        <div className="max-w-[1280px] mx-auto" style={{ maxWidth: 1280, margin: '0 auto' }}>
-          {/* Result Summary Strip */}
-          <div
+        <div
+          ref={catalogGridTopRef}
+          className="max-w-[1280px] mx-auto"
+          style={{ maxWidth: 1280, margin: '0 auto', scrollMarginTop: 104 }}
+        >
+          {/* Top Action Link Strip */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
+            className="flex justify-end"
             style={{
               display: 'flex',
-              justifyContent: 'space-between',
+              justifyContent: 'flex-end',
               alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 12,
-              marginBottom: 24,
+              marginBottom: 20,
             }}
           >
-            <p style={{ fontSize: 14, color: '#696969', fontWeight: 500 }}>
-              Menampilkan{' '}
-              <strong style={{ color: '#141413', fontWeight: 600 }}>
-                {filteredDesigns.length} desain
-              </strong>
-              {activeCategory !== 'Semua' && (
-                <>
-                  {' '}
-                  pada kategori{' '}
-                  <strong style={{ color: '#141413', fontWeight: 600 }}>{activeCategory}</strong>
-                </>
-              )}
-            </p>
-
             <Link
               href="/pricelist"
               style={{
@@ -354,7 +409,7 @@ export default function CatalogPage() {
             >
               Lihat Detail Price List &amp; 9 Shape Kuku
             </Link>
-          </div>
+          </motion.div>
 
           {/* Responsive Cards Grid with Warm Skeleton Loading */}
           <AnimatePresence mode="wait">
@@ -373,7 +428,7 @@ export default function CatalogPage() {
                   alignItems: 'stretch',
                 }}
               >
-                {Array.from({ length: 8 }).map((_, idx) => (
+                {Array.from({ length: ITEMS_PER_PAGE }).map((_, idx) => (
                   <div
                     key={`cat-skel-${idx}`}
                     className="catalog-skel-card"
@@ -396,10 +451,17 @@ export default function CatalogPage() {
                         borderRadius: '24px',
                       }}
                     />
-                    <div className="catalog-skel-body lg:p-3.5" style={{ padding: '18px 8px 6px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
-                      <Skeleton style={{ width: '78%', height: 18, borderRadius: 8 }} />
-                      <Skeleton style={{ width: '58%', height: 14, borderRadius: 8 }} />
-                      <Skeleton style={{ width: '66%', height: 22, borderRadius: 999, marginBottom: 4 }} />
+                    <div
+                      className="catalog-skel-body lg:p-3.5"
+                      style={{
+                        padding: '16px 8px 6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 14,
+                        flex: 1,
+                      }}
+                    >
+                      <Skeleton style={{ width: '74%', height: 18, borderRadius: 8 }} />
                       <Skeleton style={{ width: '100%', height: 38, borderRadius: 999, marginTop: 'auto' }} />
                     </div>
                   </div>
@@ -407,7 +469,7 @@ export default function CatalogPage() {
               </motion.div>
             ) : (
               <motion.div
-                key={`catalog-grid-${activeCategory}`}
+                key={`catalog-grid-${activeCategory}-p${safeCurrentPage}`}
                 className="catalog-cards-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -420,17 +482,17 @@ export default function CatalogPage() {
                   alignItems: 'stretch',
                 }}
               >
-                {filteredDesigns.map((item, index) => (
+                {paginatedDesigns.map((item, index) => (
               <motion.div
-                key={item.id}
+                key={`${activeCategory}-p${safeCurrentPage}-${item.id}`}
                 className="catalog-card-motion-wrap"
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
+                viewport={{ once: true, amount: 0.12 }}
                 transition={{
-                  duration: 0.55,
+                  duration: 0.65,
                   ease: [0.22, 1, 0.36, 1],
-                  delay: Math.min(index, 7) * 0.06,
+                  delay: (index % 4) * 0.075,
                 }}
                 style={{ display: 'flex', height: '100%', minWidth: 0 }}
               >
@@ -517,9 +579,10 @@ export default function CatalogPage() {
                 <div
                   className="catalog-card-body lg:p-3.5"
                   style={{
-                    padding: '18px 8px 6px',
+                    padding: '16px 8px 6px',
                     display: 'flex',
                     flexDirection: 'column',
+                    gap: 14,
                     flex: 1,
                   }}
                 >
@@ -532,52 +595,11 @@ export default function CatalogPage() {
                       letterSpacing: '-0.02em',
                       lineHeight: 1.25,
                       color: '#141413',
-                      marginBottom: 8,
+                      marginBottom: 0,
                     }}
                   >
                     {item.name}
                   </h2>
-
-                  {/* Estimasi Harga & Bentuk Kuku Rekomendasi */}
-                  <div
-                    className="catalog-card-meta"
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                      marginBottom: 18,
-                    }}
-                  >
-                    <p
-                      className="catalog-card-price lg:text-[14px] font-bold"
-                      style={{
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        color: '#141413',
-                        letterSpacing: '-0.01em',
-                      }}
-                    >
-                      {item.priceRange}
-                    </p>
-                    <div
-                      className="catalog-card-shape"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        width: 'fit-content',
-                        backgroundColor: '#F3F0EE',
-                        borderRadius: '999px',
-                        padding: '4px 12px',
-                        fontSize: '12px',
-                        fontWeight: 500,
-                        color: '#262627',
-                      }}
-                    >
-                      <span className="catalog-card-shape-prefix">Rekomendasi:&nbsp;</span>
-                      <strong style={{ fontWeight: 600 }}>{item.recommendedShape}</strong>
-                    </div>
-                  </div>
 
                   {/* Full-width Action Button */}
                   <Link
@@ -604,8 +626,121 @@ export default function CatalogPage() {
             )}
           </AnimatePresence>
 
+          {/* Pagination Controls (Ditampilkan jika totalPages > 1) */}
+          {!isLoading && totalPages > 1 && (
+            <motion.nav
+              key={`catalog-pagination-${activeCategory}-p${safeCurrentPage}`}
+              aria-label="Navigasi halaman katalog"
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              style={{
+                marginTop: 48,
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+                width: '100%',
+                maxWidth: '100%',
+              }}
+            >
+              {/* Tombol Sebelumnya */}
+              <button
+                type="button"
+                className="catalog-page-btn"
+                onClick={() => handlePageChange(safeCurrentPage - 1)}
+                disabled={safeCurrentPage <= 1}
+                aria-label="Halaman sebelumnya"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ position: 'relative', zIndex: 2, display: 'block' }}
+                >
+                  <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+              </button>
+
+              {/* Nomor Halaman & Ellipsis */}
+              {paginationItems.map((entry, idx) => {
+                if (entry === 'ellipsis') {
+                  return (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      aria-hidden="true"
+                      style={{
+                        minWidth: 24,
+                        height: 44,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 14,
+                        fontWeight: 500,
+                        color: '#696969',
+                        userSelect: 'none',
+                      }}
+                    >
+                      ...
+                    </span>
+                  );
+                }
+
+                const isActive = entry === safeCurrentPage;
+                return (
+                  <button
+                    key={`page-${entry}`}
+                    type="button"
+                    className={isActive ? 'catalog-page-btn is-active' : 'catalog-page-btn'}
+                    onClick={() => handlePageChange(entry)}
+                    aria-label={`Halaman ${entry}`}
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    <span style={{ position: 'relative', zIndex: 2 }}>{entry}</span>
+                  </button>
+                );
+              })}
+
+              {/* Tombol Berikutnya */}
+              <button
+                type="button"
+                className="catalog-page-btn"
+                onClick={() => handlePageChange(safeCurrentPage + 1)}
+                disabled={safeCurrentPage >= totalPages}
+                aria-label="Halaman berikutnya"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ position: 'relative', zIndex: 2, display: 'block' }}
+                >
+                  <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+              </button>
+            </motion.nav>
+          )}
+
           {/* Custom Reference Banner — Outline Pill */}
-          <div
+          <motion.div
+            initial={{ opacity: 0, y: 28 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
             className="custom-outline-banner"
             style={{
               marginTop: 64,
@@ -631,9 +766,6 @@ export default function CatalogPage() {
                   lineHeight: 1,
                   color: '#141413',
                   marginBottom: 14,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '10px',
                 }}
               >
                 PUNYA REFERENSI DESAIN SENDIRI?
@@ -643,7 +775,7 @@ export default function CatalogPage() {
                 text="Bawa Foto Inspirasimu, Kami Wujudkan Presisi di Jarimu."
                 style={{
                   fontSize: 'clamp(22px, 3vw, 32px)',
-                  fontWeight: 500,
+                  fontWeight: 600,
                   letterSpacing: '-0.03em',
                   lineHeight: 1.1,
                   color: '#141413',
@@ -668,7 +800,7 @@ export default function CatalogPage() {
             >
               <span>Ajukan Desain Kustom</span>
             </Link>
-          </div>
+          </motion.div>
         </div>
       </section>
 

@@ -57,9 +57,6 @@ export default function LocationSection() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: 16,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}>
               STUDIO &amp; WORKSHOP
             </p>
@@ -68,7 +65,7 @@ export default function LocationSection() {
               text="Lokasi dinail.co"
               style={{
                 fontSize: 'clamp(26px, 3.5vw, 36px)',
-                fontWeight: 500,
+                fontWeight: 600,
                 letterSpacing: '-0.03em',
                 color: '#141413',
                 lineHeight: 1.05,

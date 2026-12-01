@@ -4,12 +4,16 @@ import { useState, useEffect, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import RevealTitle from '@/components/RevealTitle';
 import Skeleton from '@/components/Skeleton';
 import { DINAIL_ASSETS } from '@/constants/assets';
 import { useRole } from '@/context/RoleContext';
+
+gsap.registerPlugin(ScrollTrigger);
 
 // DATA TIER HARGA RESMI SHOPEE DINAIL.CO
 
@@ -604,7 +608,11 @@ function SeriesDetailsSection() {
       <div style={{ maxWidth: 1040, margin: '0 auto' }}>
         {/* Section Header */}
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <p
+          <motion.p
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             style={{
               fontSize: '13px',
               fontWeight: 700,
@@ -616,13 +624,13 @@ function SeriesDetailsSection() {
             }}
           >
             DETAIL SERIES &amp; KELENGKAPAN
-          </p>
+          </motion.p>
           <RevealTitle
             as="h2"
             text="Kenali Perbedaan Setiap Series"
             style={{
               fontSize: 'clamp(26px, 4vw, 36px)',
-              fontWeight: 500,
+              fontWeight: 600,
               letterSpacing: '-0.03em',
               color: '#141413',
               lineHeight: 1.08,
@@ -632,9 +640,13 @@ function SeriesDetailsSection() {
         </div>
 
         {/* 4 Pill Tabs */}
-        <div
+        <motion.div
           role="tablist"
           aria-label="Pilihan Series dinail.co"
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.08 }}
           className="series-tabs-bar grid grid-cols-4 sm:flex sm:flex-wrap sm:justify-center gap-2 sm:gap-2.5"
           style={{
             marginBottom: 28,
@@ -671,10 +683,14 @@ function SeriesDetailsSection() {
               </button>
             );
           })}
-        </div>
+        </motion.div>
 
         {/* Main White Detail Card */}
-        <div
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.12 }}
           className="series-detail-card bg-white border border-[#EAE6E1] rounded-3xl p-6 sm:p-8 max-w-[1040px] mx-auto"
           style={{
             backgroundColor: '#FFFFFF',
@@ -846,7 +862,7 @@ function SeriesDetailsSection() {
               </div>
             </motion.div>
           </AnimatePresence>
-        </div>
+        </motion.div>
       </div>
     </section>
   );
@@ -895,9 +911,6 @@ function ShapeGuideSection() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: 14,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}
           >
             PANDUAN BENTUK &amp; PANJANG KUKU
@@ -907,7 +920,7 @@ function ShapeGuideSection() {
             text="9 Pilihan Shape & Length"
             style={{
               fontSize: 'clamp(26px, 4vw, 36px)',
-              fontWeight: 500,
+              fontWeight: 600,
               letterSpacing: '-0.03em',
               color: '#141413',
               lineHeight: 1.05,
@@ -1019,7 +1032,11 @@ function ShapeGuideSection() {
         </div>
 
         {/* Bottom Note */}
-        <div
+        <motion.div
+          initial={{ opacity: 0, y: 26 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.68, ease: [0.22, 1, 0.36, 1] }}
           className="custom-outline-banner"
           style={{
             marginTop: 40,
@@ -1045,9 +1062,6 @@ function ShapeGuideSection() {
                 lineHeight: 1,
                 color: '#141413',
                 marginBottom: 14,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '10px',
               }}
             >
               INFO BENTUK KUKU
@@ -1078,7 +1092,7 @@ function ShapeGuideSection() {
           >
             <span>Mulai Konsultasi</span>
           </Link>
-        </div>
+        </motion.div>
       </div>
     </section>
   );
@@ -1095,6 +1109,20 @@ export default function PriceListPage() {
     }, 400);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const rafId = window.requestAnimationFrame(() => {
+      ScrollTrigger.refresh();
+    });
+    const timer = setTimeout(() => {
+      ScrollTrigger.refresh();
+    }, 260);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      clearTimeout(timer);
+    };
+  }, [isLoading]);
 
   return (
     <main style={{ backgroundColor: '#F3F0EE', minHeight: '100vh', overflowX: 'clip' }}>
@@ -1113,7 +1141,10 @@ export default function PriceListPage() {
         <div style={{ maxWidth: 1120, margin: '0 auto', textAlign: 'center' }}>
           <div className="pricelist-header-intro">
             {/* Eyebrow */}
-            <p
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.04 }}
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
@@ -1122,42 +1153,47 @@ export default function PriceListPage() {
                 lineHeight: 1,
                 color: '#141413',
                 marginBottom: 16,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '10px',
               }}
             >
-              PRICE LIST &amp; TIER KUSTOMISASI
-            </p>
+              DAFTAR HARGA &amp; PILIHAN PAKET
+            </motion.p>
 
             {/* Headline */}
             <RevealTitle
               as="h1"
-              text="Transparansi Harga untuk Setiap Detail Seni Kuku."
+              text="Pilihan Paket Terbaik untuk"
+              italicText="Setiap Detail Seni Kukumu."
               style={{
                 fontSize: 'clamp(30px, 5vw, 54px)',
-                fontWeight: 500,
+                fontWeight: 600,
                 letterSpacing: '-0.03em',
                 color: '#141413',
                 lineHeight: 1.05,
                 maxWidth: 780,
                 margin: '0 auto 16px',
+                textWrap: 'balance',
               }}
             />
 
             {/* Subheadline */}
-            <p
+            <motion.p
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.16 }}
               style={{
                 fontSize: 16,
                 fontWeight: 400,
-                color: '#141413',
-                maxWidth: 580,
+                color: '#555555',
+                maxWidth: 600,
                 margin: '0 auto',
                 lineHeight: 1.55,
               }}
             >
-              Seluruh paket dinail.co adalah <strong style={{ color: '#141413', fontWeight: 600 }}>handmade</strong>, <strong style={{ color: '#141413', fontWeight: 600 }}>customable</strong>, dan <strong style={{ color: '#141413', fontWeight: 600 }}>reusable</strong> — dikerjakan dengan ukuran presisi sesuai kuku kamu.
-            </p>
+              Setiap set dibuat{' '}
+              <strong style={{ color: '#141413', fontWeight: 600 }}>handmade sesuai ukuran kukumu</strong>,{' '}
+              <strong style={{ color: '#141413', fontWeight: 600 }}>bebas kustomisasi desain</strong>, dan{' '}
+              <strong style={{ color: '#141413', fontWeight: 600 }}>dapat dipakai berulang kali</strong>.
+            </motion.p>
           </div>
         </div>
       </section>

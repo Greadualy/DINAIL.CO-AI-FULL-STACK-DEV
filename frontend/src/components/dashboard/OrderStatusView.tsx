@@ -564,7 +564,7 @@ export default function OrderStatusView({
                                   : '1px solid #FDE68A',
                             }}
                           >
-                            ● {currentStatusNorm}
+                            {currentStatusNorm}
                           </span>
                         </td>
                         <td style={{ padding: '14px', textAlign: 'right' }}>
@@ -869,7 +869,7 @@ function ReferenceDetailModal({
                   <CopyPill text={order.referenceLink} />
                 </div>
               ) : (
-                <span style={{ fontSize: 12, color: '#71717A', fontStyle: 'italic' }}>
+                <span style={{ fontSize: 12, color: '#71717A' }}>
                   Customer tidak menyertakan link eksternal
                 </span>
               )}
@@ -1303,35 +1303,13 @@ function ReferenceDetailModal({
             </button>
             <button
               type="button"
-              className={selectedStatus === 'Ditolak' ? undefined : 'btn-primary'}
+              className="btn-primary rounded-full"
               onClick={handleRequestSave}
-              style={
-                selectedStatus === 'Ditolak'
-                  ? {
-                      padding: '10px 26px',
-                      fontSize: 13,
-                      fontWeight: 500,
-                      backgroundColor: '#DC2626',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: 9999,
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      boxShadow: '0 2px 6px rgba(220, 38, 38, 0.2)',
-                      transition: 'background-color 0.15s ease',
-                    }
-                  : {
-                      padding: '10px 26px',
-                      fontSize: 13,
-                      fontWeight: 500,
-                      fontFamily: 'inherit',
-                    }
-              }
-              onMouseEnter={(e) => {
-                if (selectedStatus === 'Ditolak') e.currentTarget.style.backgroundColor = '#B91C1C';
-              }}
-              onMouseLeave={(e) => {
-                if (selectedStatus === 'Ditolak') e.currentTarget.style.backgroundColor = '#DC2626';
+              style={{
+                padding: '10px 26px',
+                fontSize: 13,
+                fontWeight: 600,
+                fontFamily: 'inherit',
               }}
             >
               <span>

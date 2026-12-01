@@ -599,7 +599,7 @@ function OrderDetailModal({
                   letterSpacing: '0.04em',
                 }}
               >
-                ● {STATUS_LABEL[order.status]}
+                {STATUS_LABEL[order.status]}
               </span>
             </div>
           </div>
@@ -843,7 +843,6 @@ function OrderCardItem({
               style={{
                 fontSize: 12,
                 color: '#767676',
-                fontStyle: 'italic',
                 lineHeight: 1.4,
                 display: '-webkit-box',
                 WebkitLineClamp: 2,
@@ -1425,7 +1424,6 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
               padding: '5px 11px',
               borderRadius: 999,
               fontSize: 11.5,
@@ -1437,16 +1435,6 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
               flexShrink: 0,
             }}
           >
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                backgroundColor: uploadedCount === 2 ? '#F37338' : '#A8A29E',
-                display: 'inline-block',
-              }}
-              aria-hidden="true"
-            />
             <span>{uploadedCount}/2 foto siap</span>
           </span>
         </div>
@@ -2048,15 +2036,16 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
                   color: '#CF4500',
                 }}
               >
-                <motion.span
-                  animate={{ opacity: [0.35, 1, 0.35] }}
-                  transition={{ duration: 1, repeat: Infinity, ease: 'easeInOut' }}
+                <span
+                  aria-hidden="true"
                   style={{
-                    width: 8,
-                    height: 8,
+                    width: 13,
+                    height: 13,
                     borderRadius: '50%',
-                    backgroundColor: '#F37338',
+                    border: '2px solid rgba(243, 115, 56, 0.25)',
+                    borderTopColor: '#F37338',
                     display: 'inline-block',
+                    animation: 'spin 0.8s linear infinite',
                     flexShrink: 0,
                   }}
                 />
@@ -3741,12 +3730,13 @@ function EditProfileModal({
         ) : (
           <div style={{ textAlign: 'center', padding: '8px 4px' }}>
             <div
+              className="bg-[#F37338]/12"
               style={{
                 width: 52,
                 height: 52,
                 borderRadius: '50%',
-                backgroundColor: '#FFF7F3',
-                border: '1.5px solid #FDDCC8',
+                backgroundColor: 'rgba(243, 115, 56, 0.12)',
+                border: '1px solid rgba(243, 115, 56, 0.24)',
                 color: '#F37338',
                 display: 'flex',
                 alignItems: 'center',
@@ -3761,7 +3751,7 @@ function EditProfileModal({
               </svg>
             </div>
 
-            <h3 style={{ fontSize: 18, fontWeight: 700, color: '#141413', marginBottom: 6 }}>
+            <h3 style={{ fontSize: 18, fontWeight: 600, fontStyle: 'normal', color: '#141413', marginBottom: 6 }}>
               Konfirmasi Perubahan Profil
             </h3>
             <p style={{ fontSize: 13, color: '#696969', lineHeight: 1.5, marginBottom: 20 }}>
@@ -3795,36 +3785,37 @@ function EditProfileModal({
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10 }}>
               <button
                 type="button"
                 onClick={() => setMode('edit')}
+                className="btn-secondary rounded-full"
                 style={{
                   flex: 1,
-                  background: 'transparent',
-                  border: '1px solid #EAE6E1',
-                  borderRadius: 10,
-                  padding: '11px 16px',
-                  fontSize: 14,
-                  fontWeight: 500,
-                  color: '#141413',
-                  cursor: 'pointer',
+                  minHeight: 42,
+                  padding: '10px 16px',
+                  fontSize: 13.5,
+                  fontWeight: 600,
                   fontFamily: 'inherit',
                 }}
               >
-                Periksa Kembali
+                <span>Periksa Kembali</span>
               </button>
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-primary rounded-full"
                 onClick={handleConfirmSave}
                 style={{
                   flex: 1,
-                  padding: '11px 16px',
-                  fontSize: 14,
+                  minHeight: 42,
+                  padding: '10px 16px',
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  fontFamily: 'inherit',
+                  boxShadow: '0 4px 12px rgba(20, 20, 19, 0.12)',
                 }}
               >
-                Ya, Simpan
+                <span>Ya, Simpan</span>
               </button>
             </div>
           </div>

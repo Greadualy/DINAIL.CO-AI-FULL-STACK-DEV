@@ -59,27 +59,26 @@ export default function HeroSection() {
               lineHeight: 1,
               color: '#141413',
               marginBottom: 16,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '10px',
             }}
           >
-            DINAIL.CO ARTISTRY
+            CUSTOM PRESS-ON NAILS
           </p>
 
           {/* Headline */}
           <RevealTitle
             as="h1"
             className="hero-headline"
-            text="Karya Nail Art Presisi yang Didesain Khusus untuk Jari Kamu."
+            text="Press-On Nails Presisi,"
+            italicText="Dibuat Khusus untuk Jemarimu."
             style={{
               fontSize: 'clamp(34px, 4.4vw, 56px)',
-              fontWeight: 500,
+              fontWeight: 600,
               lineHeight: 1.08,
               letterSpacing: '-0.03em',
               color: '#141413',
               marginBottom: 20,
               maxWidth: 580,
+              textWrap: 'balance',
             }}
           />
 
@@ -94,7 +93,7 @@ export default function HeroSection() {
               marginBottom: 36,
             }}
           >
-            Mulai dari pengecekan ukuran kuku lewat foto hingga konsultasi desain impian sebelum memesan dengan aman di Shopee.
+            Ukur kukumu lewat foto, konsultasikan desain impianmu, dan checkout dengan aman melalui Shopee.
           </p>
 
           {/* CTA Buttons */}

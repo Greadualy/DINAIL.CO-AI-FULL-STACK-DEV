@@ -192,7 +192,7 @@ export default function Navbar() {
           {/* Teks Nama Brand (Disembunyikan saat collapsed) */}
           <span
             style={{
-              fontWeight: 500,
+              fontWeight: 600,
               fontSize: 16,
               color: '#141413',
               letterSpacing: '-0.03em',
