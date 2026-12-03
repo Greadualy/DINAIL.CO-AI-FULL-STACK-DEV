@@ -100,6 +100,10 @@ export interface BackendConsultationAdmin {
   photoUrl?: string;
   nailPhotos?: ConsultationNailPhotos;
   aiConfidenceScore?: number;
+  aiMeasurements?: {
+    nailPhotos?: ConsultationNailPhotos;
+    confidenceScore?: number;
+  } | null;
   shopeeUrl?: string;
   adminFeedback?: string;
   reviewedAt?: string;
@@ -234,9 +238,10 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
 
   const resolvedUserId = c.userId || c.user?.id;
   const localNailFallback = typeof window !== 'undefined' ? getNailSizeData(resolvedUserId) : null;
+  const backendNailPhotos = c.nailPhotos || c.aiMeasurements?.nailPhotos;
   const nailPhotos: ConsultationNailPhotos | undefined =
-    c.nailPhotos && (c.nailPhotos.fourFingersUrl || c.nailPhotos.thumbUrl)
-      ? c.nailPhotos
+    backendNailPhotos && (backendNailPhotos.fourFingersUrl || backendNailPhotos.thumbUrl)
+      ? backendNailPhotos
       : localNailFallback && (localNailFallback.fourFingersPhotoUrl || localNailFallback.thumbPhotoUrl)
       ? {
           fourFingersUrl: localNailFallback.fourFingersPhotoUrl,
@@ -250,7 +255,7 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
     customerName: c.user?.name || c.user?.email || 'Customer',
     nailSizeSummary,
     nailPhotos,
-    aiConfidenceScore: c.aiConfidenceScore ?? localNailFallback?.aiConfidenceScore,
+    aiConfidenceScore: c.aiConfidenceScore ?? c.aiMeasurements?.confidenceScore ?? localNailFallback?.aiConfidenceScore,
     referenceLink: c.referenceLink || undefined,
     submittedAt: `${dateLabel}, ${timeLabel}`,
     createdAtIso: c.createdAt,

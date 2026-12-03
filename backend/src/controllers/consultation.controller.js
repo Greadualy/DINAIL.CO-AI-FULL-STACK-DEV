@@ -65,6 +65,8 @@ const createConsultation = async (req, res, next) => {
       variant,
       referenceLink,
       photoUrl,
+      nailPhotos,
+      aiConfidenceScore,
       customerNotes,
       estimatedPrice,
       productId,
@@ -77,7 +79,31 @@ const createConsultation = async (req, res, next) => {
     } = req.body;
 
     const assignedCode = consultationCode || generateConsultationCode();
-    const resolvedPhotoUrl = await uploadBase64ImageToSupabase(photoUrl, 'consultations');
+
+    const [resolvedPhotoUrl, resolvedFourFingersUrl, resolvedThumbUrl] = await Promise.all([
+      uploadBase64ImageToSupabase(photoUrl, 'consultations'),
+      uploadBase64ImageToSupabase(nailPhotos?.fourFingersUrl, 'nails'),
+      uploadBase64ImageToSupabase(nailPhotos?.thumbUrl, 'nails'),
+    ]);
+
+    const hasUploadedNailPhotos = Boolean(resolvedFourFingersUrl || resolvedThumbUrl);
+    const enrichedAiMeasurements =
+      aiMeasurements || hasUploadedNailPhotos || aiConfidenceScore !== undefined
+        ? {
+            ...(aiMeasurements && typeof aiMeasurements === 'object' ? aiMeasurements : {}),
+            ...(hasUploadedNailPhotos
+              ? {
+                  nailPhotos: {
+                    ...(resolvedFourFingersUrl ? { fourFingersUrl: resolvedFourFingersUrl } : {}),
+                    ...(resolvedThumbUrl ? { thumbUrl: resolvedThumbUrl } : {}),
+                  },
+                }
+              : {}),
+            ...(aiConfidenceScore !== undefined && aiConfidenceScore !== null
+              ? { confidenceScore: aiConfidenceScore }
+              : {}),
+          }
+        : null;
 
     const consultation = await prisma.consultation.create({
       data: {
@@ -94,7 +120,7 @@ const createConsultation = async (req, res, next) => {
         isValidPhoto: Boolean(isValidPhoto),
         coinDetected: Boolean(coinDetected),
         aiSuggestedSize: aiSuggestedSize || null,
-        aiMeasurements: aiMeasurements || null,
+        aiMeasurements: enrichedAiMeasurements,
         confirmedSize: confirmedSize || null,
         confirmedMeasurements: confirmedMeasurements || null,
         status: 'PENDING',
