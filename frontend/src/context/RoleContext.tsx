@@ -12,6 +12,7 @@ import React, {
 import { useRouter } from 'next/navigation';
 import { signInWithPopup, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider } from '@/config/firebase';
+import { apiClient } from '@/lib/apiClient';
 
 export type UserRole = 'guest' | 'user' | 'customer' | 'admin' | 'owner';
 
@@ -49,8 +50,6 @@ const normalizeDatabaseRole = (rawRole: unknown): Exclude<UserRole, 'guest' | 'u
   return 'customer';
 };
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
 interface RoleContextType {
   currentUser: RoleUser | null;
   currentRole: UserRole;
@@ -81,22 +80,21 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     try {
       const idToken = await firebaseUser.getIdToken();
 
-      const response = await fetch(`${BACKEND_URL}/api/v1/auth/sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
+      const { data, status } = await apiClient.post(
+        '/api/v1/auth/sync',
+        {
           name: firebaseUser.displayName,
           photoUrl: firebaseUser.photoURL,
           email: firebaseUser.email,
-        }),
-      });
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        }
+      );
 
-      const data = await response.json();
-
-      if (response.ok && data.success && data.data) {
+      if (status >= 200 && status < 300 && data.success && data.data) {
         const dbUser = data.data;
         const role = normalizeDatabaseRole(dbUser.role);
         const mappedUser: RoleUser = {

@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { auth } from '@/config/firebase';
+import { apiClient, BACKEND_URL } from '@/lib/apiClient';
 import { getNailSizeData } from '@/services/nailSizeService';
 import type { ConsultationNailPhotos } from '@/types';
 
-export const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+export { BACKEND_URL };
 export const LS_KEY_OFFLINE_SALES = 'dinail_offline_sales';
 export const LS_KEY_OFFLINE_BATCHES = 'dinail_offline_batches';
 
@@ -418,11 +419,9 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
 export async function fetchConsultationsWithAuth(): Promise<AdminOrder[] | null> {
   try {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(`${BACKEND_URL}/api/v1/consultations`, {
+    const { data: json } = await apiClient.get('/api/v1/consultations', {
       headers: authHeaders,
     });
-    if (!res.ok) return null;
-    const json = await res.json();
     if (json.success && Array.isArray(json.data)) {
       const backendOrders = json.data.map(mapBackendConsultation);
       const localOrders = loadAllConsultations();
@@ -448,19 +447,18 @@ export async function patchConsultationWithAuth(
   saveOrderUpdate(order.storageKey, order.consultationId, newStatus, feedback, estimasiHarga, shopeeUrl);
   try {
     const authHeaders = await getAuthHeaders();
-    await fetch(`${BACKEND_URL}/api/v1/consultations/${encodeURIComponent(order.consultationId)}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
-      body: JSON.stringify({
+    await apiClient.patch(
+      `/api/v1/consultations/${encodeURIComponent(order.consultationId)}`,
+      {
         status: newStatus,
         adminFeedback: feedback,
         estimatedPrice: estimasiHarga,
         shopeeUrl,
-      }),
-    });
+      },
+      {
+        headers: authHeaders,
+      }
+    );
   } catch {
     // Local update applied as fallback
   }

@@ -42,7 +42,7 @@ function parseImageData(dataInput) {
 }
 
 /**
- * Call Python FastAPI /v1/analyze for a single image
+ * Call Python FastAPI /v1/analyze for a single image using Axios
  */
 async function callPythonAiService(imageBuffer, mimeType, coin = '500') {
   const formData = new FormData();
@@ -50,13 +50,11 @@ async function callPythonAiService(imageBuffer, mimeType, coin = '500') {
   formData.append('image', blob, `photo.${mimeType.includes('png') ? 'png' : 'jpg'}`);
   formData.append('coin', String(coin || '500'));
 
-  const response = await fetch(`${AI_SERVICE_URL}/v1/analyze`, {
-    method: 'POST',
-    body: formData,
-    signal: AbortSignal.timeout(10000), // 10s timeout
+  const response = await axios.post(`${AI_SERVICE_URL}/v1/analyze`, formData, {
+    timeout: 10000, // 10s timeout
   });
 
-  return await response.json();
+  return response.data;
 }
 
 /**
