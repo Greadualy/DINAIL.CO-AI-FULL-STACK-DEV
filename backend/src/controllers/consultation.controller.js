@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { uploadBase64ImageToSupabase } = require('../utils/storage');
 
 const generateConsultationCode = () => {
   const now = new Date();
@@ -76,6 +77,7 @@ const createConsultation = async (req, res, next) => {
     } = req.body;
 
     const assignedCode = consultationCode || generateConsultationCode();
+    const resolvedPhotoUrl = await uploadBase64ImageToSupabase(photoUrl, 'consultations');
 
     const consultation = await prisma.consultation.create({
       data: {
@@ -86,7 +88,7 @@ const createConsultation = async (req, res, next) => {
         designName: designName || 'Custom Press-On Nails',
         variant: variant || 'Custom',
         referenceLink: referenceLink || null,
-        photoUrl: photoUrl || null,
+        photoUrl: resolvedPhotoUrl || null,
         customerNotes: customerNotes || null,
         estimatedPrice: estimatedPrice || 'Menunggu estimasi',
         isValidPhoto: Boolean(isValidPhoto),
