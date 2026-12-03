@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { uploadBase64ImageToSupabase } = require('../utils/storage');
 
 const generateConsultationCode = () => {
   const now = new Date();
@@ -64,6 +65,8 @@ const createConsultation = async (req, res, next) => {
       variant,
       referenceLink,
       photoUrl,
+      nailPhotos,
+      aiConfidenceScore,
       customerNotes,
       estimatedPrice,
       productId,
@@ -77,6 +80,31 @@ const createConsultation = async (req, res, next) => {
 
     const assignedCode = consultationCode || generateConsultationCode();
 
+    const [resolvedPhotoUrl, resolvedFourFingersUrl, resolvedThumbUrl] = await Promise.all([
+      uploadBase64ImageToSupabase(photoUrl, 'consultations'),
+      uploadBase64ImageToSupabase(nailPhotos?.fourFingersUrl, 'nails'),
+      uploadBase64ImageToSupabase(nailPhotos?.thumbUrl, 'nails'),
+    ]);
+
+    const hasUploadedNailPhotos = Boolean(resolvedFourFingersUrl || resolvedThumbUrl);
+    const enrichedAiMeasurements =
+      aiMeasurements || hasUploadedNailPhotos || aiConfidenceScore !== undefined
+        ? {
+            ...(aiMeasurements && typeof aiMeasurements === 'object' ? aiMeasurements : {}),
+            ...(hasUploadedNailPhotos
+              ? {
+                  nailPhotos: {
+                    ...(resolvedFourFingersUrl ? { fourFingersUrl: resolvedFourFingersUrl } : {}),
+                    ...(resolvedThumbUrl ? { thumbUrl: resolvedThumbUrl } : {}),
+                  },
+                }
+              : {}),
+            ...(aiConfidenceScore !== undefined && aiConfidenceScore !== null
+              ? { confidenceScore: aiConfidenceScore }
+              : {}),
+          }
+        : null;
+
     const consultation = await prisma.consultation.create({
       data: {
         consultationCode: assignedCode,
@@ -86,13 +114,13 @@ const createConsultation = async (req, res, next) => {
         designName: designName || 'Custom Press-On Nails',
         variant: variant || 'Custom',
         referenceLink: referenceLink || null,
-        photoUrl: photoUrl || null,
+        photoUrl: resolvedPhotoUrl || null,
         customerNotes: customerNotes || null,
         estimatedPrice: estimatedPrice || 'Menunggu estimasi',
         isValidPhoto: Boolean(isValidPhoto),
         coinDetected: Boolean(coinDetected),
         aiSuggestedSize: aiSuggestedSize || null,
-        aiMeasurements: aiMeasurements || null,
+        aiMeasurements: enrichedAiMeasurements,
         confirmedSize: confirmedSize || null,
         confirmedMeasurements: confirmedMeasurements || null,
         status: 'PENDING',

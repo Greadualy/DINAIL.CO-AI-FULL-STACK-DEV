@@ -20,9 +20,8 @@ import {
   saveNailSizeData,
 } from '@/services/nailSizeService';
 import { createConsultation } from '@/services/consultationService';
+import { apiClient } from '@/lib/apiClient';
 import type { ConsultationNailPhotos, NailAIAnalysisResult, NailSizeData } from '@/types';
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
 function IconUser({ size = 18 }: { size?: number }) {
   return (
@@ -976,11 +975,10 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
       try {
         if (auth.currentUser) {
           const idToken = await auth.currentUser.getIdToken();
-          const res = await fetch(`${BACKEND_URL}/api/v1/auth/me`, {
+          const { data: json, status } = await apiClient.get('/api/v1/auth/me', {
             headers: { Authorization: `Bearer ${idToken}` },
           });
-          if (res.ok) {
-            const json = await res.json();
+          if (status >= 200 && status < 300) {
             const dbMeasurements = json.data?.savedMeasurements;
             const dbPreset = json.data?.savedSizePreset;
             if (dbMeasurements && dbMeasurements.leftHand && isMounted) {
@@ -1284,13 +1282,9 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
     try {
       if (auth.currentUser) {
         const idToken = await auth.currentUser.getIdToken();
-        await fetch(`${BACKEND_URL}/api/v1/auth/nail-size`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
+        await apiClient.put(
+          '/api/v1/auth/nail-size',
+          {
             preset: finalData.preset,
             measurements: {
               leftHand: finalData.leftHand,
@@ -1300,8 +1294,13 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
               coinType: selectedCoin,
               confidenceScore: aiResult?.confidenceScore ?? nailData.aiConfidenceScore,
             },
-          }),
-        });
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          }
+        );
       }
     } catch (dbErr) {
       console.warn('[UkuranKuku] Gagal sinkronisasi ke database Supabase:', dbErr);
@@ -2485,8 +2484,7 @@ function KonsultasiTab({
         const headers: Record<string, string> = {};
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
 
-        const res = await fetch(`${BACKEND_URL}/api/v1/consultations/me`, { headers });
-        const json = await res.json();
+        const { data: json } = await apiClient.get('/api/v1/consultations/me', { headers });
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
           const mapped: OrderCard[] = json.data.map((item: {
             consultationCode?: string;
@@ -2668,13 +2666,9 @@ function KonsultasiTab({
     (async () => {
       try {
         const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : null;
-        const res = await fetch(`${BACKEND_URL}/api/v1/consultations`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-          },
-          body: JSON.stringify({
+        const { data: resJson, status } = await apiClient.post(
+          '/api/v1/consultations',
+          {
             consultationCode: newOrder.consultationId,
             designName: newOrder.designName,
             serviceType: newOrder.serviceType,
@@ -2691,10 +2685,12 @@ function KonsultasiTab({
             aiMeasurements: savedNailData?.leftHand || null,
             isValidPhoto: Boolean(savedNailData?.fourFingersPhotoUrl || savedNailData?.photoUrl),
             coinDetected: Boolean(newOrder.aiConfidenceScore && newOrder.aiConfidenceScore > 0),
-          }),
-        });
-        const resJson = await res.json();
-        console.log('[Consultation] Successfully synced to backend:', res.status, resJson);
+          },
+          {
+            headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+          }
+        );
+        console.log('[Consultation] Successfully synced to backend:', status, resJson);
       } catch (err) {
         console.warn('Backend consultation sync unavailable, saved locally:', err);
       }
