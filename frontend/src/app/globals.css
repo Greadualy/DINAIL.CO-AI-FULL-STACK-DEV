@@ -550,27 +550,37 @@ nav {
   z-index: 2;
 }
 
-.catalog-page-btn:hover:not(:disabled)::before {
-  transform: scale(1);
-}
+/* Hover fill hanya untuk perangkat pointer (mencegah hover "menyangkut" di layar sentuh)
+   dan tidak pernah berlaku pada tombol aktif maupun disabled. */
+@media (hover: hover) and (pointer: fine) {
+  .catalog-page-btn:not(.is-active):not(:disabled):hover::before {
+    transform: scale(1);
+  }
 
-.catalog-page-btn:hover:not(:disabled) {
-  color: #FFFFFF;
-  border-color: #DF7841;
+  .catalog-page-btn:not(.is-active):not(:disabled):hover {
+    color: #FFFFFF;
+    border-color: #DF7841;
+  }
 }
 
 .catalog-page-btn:active:not(:disabled) {
   transform: scale(0.96);
 }
 
+/* Satu-satunya state aktif: Ink Black penuh */
 .catalog-page-btn.is-active {
   background-color: #141413;
   border-color: #141413;
   color: #FFFFFF;
+  cursor: default;
+}
+
+.catalog-page-btn.is-active::before {
+  transform: scale(0) !important;
 }
 
 .catalog-page-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -578,8 +588,42 @@ nav {
   transform: scale(0);
 }
 
+/* Hilangkan ring fokus oranye setelah klik mouse; tetap tampilkan ring netral untuk navigasi keyboard */
+.catalog-page-btn:focus {
+  outline: none;
+}
+
 .catalog-page-btn:focus-visible {
+  outline: 2px solid rgba(20, 20, 19, 0.35);
+  outline-offset: 2px;
   border-radius: 50%;
+}
+
+/* Catalog Pagination: Mobile (Back | 6 / 9 | Next) vs Tablet/Desktop (nomor lengkap 1 baris) */
+.catalog-pagination-mobile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  white-space: nowrap;
+}
+
+.catalog-pagination-desktop {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .catalog-pagination-mobile {
+    display: none !important;
+  }
+
+  .catalog-pagination-desktop {
+    display: flex !important;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
 }
 
 /* Navbar Link — Center-Outward Signal Orange Underline */

@@ -12,6 +12,33 @@ interface SmoothScrollProviderProps {
   children: ReactNode;
 }
 
+/** Instance Lenis aktif (module-level) agar bisa dipakai komponen lain untuk scroll terprogram. */
+let activeLenis: Lenis | null = null;
+
+/**
+ * Scroll halus ke sebuah elemen yang kompatibel dengan Lenis.
+ * Lenis mengendalikan posisi scroll window, sehingga `window.scrollTo` / `scrollIntoView`
+ * native akan langsung ditimpa oleh frame Lenis berikutnya. Gunakan helper ini.
+ */
+export function smoothScrollToElement(el: HTMLElement, offset = 0) {
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  if (activeLenis) {
+    activeLenis.scrollTo(el, {
+      offset: -offset,
+      duration: prefersReduced ? 0 : 0.9,
+      immediate: Boolean(prefersReduced),
+      force: true,
+    });
+    return;
+  }
+
+  const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset);
+  window.scrollTo({ top, behavior: prefersReduced ? 'auto' : 'smooth' });
+}
+
 export default function SmoothScrollProvider({ children }: SmoothScrollProviderProps) {
   const pathname = usePathname();
   const lenisRef = useRef<Lenis | null>(null);
@@ -41,6 +68,7 @@ export default function SmoothScrollProvider({ children }: SmoothScrollProviderP
       },
     });
     lenisRef.current = lenis;
+    activeLenis = lenis;
     lenis.scrollTo(0, { immediate: true, force: true });
 
     const onScroll = () => {
@@ -60,6 +88,7 @@ export default function SmoothScrollProvider({ children }: SmoothScrollProviderP
       lenis.off('scroll', onScroll);
       lenis.destroy();
       lenisRef.current = null;
+      if (activeLenis === lenis) activeLenis = null;
     };
   }, []);
 

@@ -10,6 +10,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import RevealTitle from '@/components/RevealTitle';
 import Skeleton from '@/components/Skeleton';
+import { smoothScrollToElement } from '@/components/SmoothScrollProvider';
 import { useRole } from '@/context/RoleContext';
 import {
   MAIN_CATEGORIES,
@@ -25,6 +26,40 @@ type DisplayFilterMode = 'hand' | 'case' | 'all';
 // PAGE COMPONENT
 
 const ITEMS_PER_PAGE = 12;
+
+const PAGINATION_PREV_ICON = (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ position: 'relative', zIndex: 2, display: 'block' }}
+  >
+    <path d="M19 12H5M12 19l-7-7 7-7" />
+  </svg>
+);
+
+const PAGINATION_NEXT_ICON = (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ position: 'relative', zIndex: 2, display: 'block' }}
+  >
+    <path d="M5 12h14M12 5l7 7-7 7" />
+  </svg>
+);
 
 function getPaginationItems(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
   if (totalPages <= 6) {
@@ -42,14 +77,19 @@ function getPaginationItems(currentPage: number, totalPages: number): Array<numb
 export default function CatalogPage() {
   const { currentUser, openModal } = useRole();
   const [activeCategory, setActiveCategory] = useState<MainCategory>('Semua');
-  const [displayMode, setDisplayMode] = useState<DisplayFilterMode>('hand');
+  const [displayMode, setDisplayMode] = useState<DisplayFilterMode>('case');
   const [currentPage, setCurrentPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<CatalogDesignItem | null>(null);
   const [isTierDropdownOpen, setIsTierDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tierDropdownRef = useRef<HTMLDivElement | null>(null);
-  const catalogGridTopRef = useRef<HTMLDivElement | null>(null);
+  const catalogTopRef = useRef<HTMLDivElement | null>(null);
+  /** Pengunci: scroll ke grid HANYA jika diminta oleh klik tombol Pagination */
+  const shouldScrollToGrid = useRef(false);
+
+  /** Jarak aman dari sticky navbar atas */
+  const NAVBAR_OFFSET = 100;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -84,22 +124,33 @@ export default function CatalogPage() {
     }, 360);
   };
 
-  const scrollToCatalogGridTop = () => {
-    if (typeof window === 'undefined' || !catalogGridTopRef.current) return;
-    window.requestAnimationFrame(() => {
-      if (!catalogGridTopRef.current) return;
-      const rect = catalogGridTopRef.current.getBoundingClientRect();
-      const targetTop = Math.max(0, rect.top + window.scrollY - 104);
-      window.scrollTo({ top: targetTop, behavior: 'smooth' });
+  // Scroll ke atas grid HANYA setelah klik tombol Pagination (flag shouldScrollToGrid).
+  // Saat mount / refresh / navigasi dari Navbar, flag bernilai false sehingga halaman
+  // tetap di paling atas (Hero utuh) - aman juga dari efek ganda React StrictMode.
+  // Memakai Lenis karena Lenis mengendalikan posisi scroll window.
+  useEffect(() => {
+    if (!shouldScrollToGrid.current) return;
+    shouldScrollToGrid.current = false;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        if (catalogTopRef.current) {
+          smoothScrollToElement(catalogTopRef.current, NAVBAR_OFFSET);
+        }
+      }, 30);
     });
-  };
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (timer) clearTimeout(timer);
+    };
+  }, [currentPage]);
 
   const handleCategoryChange = (cat: MainCategory) => {
     if (cat === activeCategory) return;
     setActiveCategory(cat);
     setCurrentPage(1);
     triggerLoading();
-    scrollToCatalogGridTop();
   };
 
   const handleDisplayModeChange = (mode: DisplayFilterMode) => {
@@ -140,8 +191,14 @@ export default function CatalogPage() {
         ? [...tierDesigns]
         : tierDesigns.filter((item) => item.displayType === displayMode);
 
-    // Urutkan konsisten: 'hand' Prioritas 1 -> 'hand' Prioritas 2 -> 'case'
-    byMode.sort((a, b) => a.sortPriority - b.sortPriority);
+    // Urutan konsisten: 86 foto studio terbaru selalu di depan -> foto lama di paling belakang.
+    // Di dalam foto lama: 'hand' Prioritas 1 -> 'hand' Prioritas 2 -> 'case'.
+    byMode.sort((a, b) => {
+      const groupA = a.isNewCollection ? 0 : 1;
+      const groupB = b.isNewCollection ? 0 : 1;
+      if (groupA !== groupB) return groupA - groupB;
+      return a.sortPriority - b.sortPriority;
+    });
     return byMode;
   }, [tierDesigns, displayMode]);
 
@@ -166,10 +223,12 @@ export default function CatalogPage() {
     };
   }, [isLoading, activeCategory, displayMode, safeCurrentPage]);
 
-  const handlePageChange = (nextPage: number) => {
-    if (nextPage < 1 || nextPage > totalPages || nextPage === safeCurrentPage) return;
-    setCurrentPage(nextPage);
-    scrollToCatalogGridTop();
+  const handlePaginationClick = (newPage: number, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.currentTarget.blur(); // lepas fokus tombol bawah agar browser tidak mengunci scroll
+    if (newPage < 1 || newPage > totalPages || newPage === safeCurrentPage) return;
+    shouldScrollToGrid.current = true;
+    setCurrentPage(newPage);
   };
 
   const buildConsultHref = (item: CatalogDesignItem) =>
@@ -421,8 +480,8 @@ export default function CatalogPage() {
       {/* 4. CATALOG GRID SECTION */}
       <section className="catalog-grid-section" style={{ paddingTop: 12, paddingBottom: 112, paddingLeft: 24, paddingRight: 24 }}>
         <div
-          ref={catalogGridTopRef}
-          className="max-w-[1280px] mx-auto"
+          ref={catalogTopRef}
+          className="max-w-[1280px] mx-auto scroll-mt-24"
           style={{ maxWidth: 1280, margin: '0 auto', scrollMarginTop: 104 }}
         >
           {/* Top Toolbar: Display Mode Segmented Pill (Far Left) + Price List Link (Far Right) */}
@@ -436,7 +495,7 @@ export default function CatalogPage() {
               marginBottom: 24,
             }}
           >
-            {/* Segmented Pill Toggle: Di Tangan | Dalam Case | Semua */}
+            {/* Segmented Pill Toggle: In Case | On Hand | All View */}
             <div
               role="tablist"
               aria-label="Filter tampilan foto katalog"
@@ -454,9 +513,9 @@ export default function CatalogPage() {
             >
               {(
                 [
-                  { key: 'hand', label: `Di Tangan (${displayCounts.hand})` },
-                  { key: 'case', label: `Dalam Case (${displayCounts.case})` },
-                  { key: 'all', label: `Semua (${displayCounts.all})` },
+                  { key: 'case', label: `In Case` },
+                  { key: 'hand', label: `On Hand` },
+                  { key: 'all', label: `All View` },
                 ] as Array<{ key: DisplayFilterMode; label: string }>
               ).map((opt) => {
                 const isSelected = displayMode === opt.key;
@@ -567,10 +626,10 @@ export default function CatalogPage() {
               <motion.div
                 key={`catalog-grid-${activeCategory}-${displayMode}-p${safeCurrentPage}`}
                 className="catalog-cards-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
@@ -662,6 +721,7 @@ export default function CatalogPage() {
                                 filter: item.imageFilter,
                               }}
                               sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 25vw"
+                              loading="lazy"
                             />
                           </div>
 
@@ -743,7 +803,7 @@ export default function CatalogPage() {
           {/* Pagination Controls (Ditampilkan jika totalPages > 1) */}
           {!isLoading && totalPages > 1 && (
             <motion.nav
-              key={`catalog-pagination-${activeCategory}-${displayMode}-p${safeCurrentPage}`}
+              key={`catalog-pagination-${activeCategory}-${displayMode}`}
               aria-label="Navigasi halaman katalog"
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -751,37 +811,62 @@ export default function CatalogPage() {
               transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
               style={{
                 marginTop: 48,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
                 width: '100%',
                 maxWidth: '100%',
               }}
             >
+              {/* MOBILE (< 640px): Back | "6 / 9" | Next — 1 baris bersih */}
+              <div className="catalog-pagination-mobile flex sm:hidden items-center justify-center gap-4 whitespace-nowrap">
+                <button
+                  type="button"
+                  className="catalog-page-btn"
+                  onClick={(e) => handlePaginationClick(safeCurrentPage - 1, e)}
+                  disabled={safeCurrentPage <= 1}
+                  aria-label="Halaman sebelumnya"
+                >
+                  {PAGINATION_PREV_ICON}
+                </button>
+
+                <span
+                  className="text-sm font-medium text-[#141413]/80 tabular-nums px-2"
+                  aria-live="polite"
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 500,
+                    color: 'rgba(20, 20, 19, 0.8)',
+                    fontVariantNumeric: 'tabular-nums',
+                    padding: '0 8px',
+                    minWidth: 64,
+                    textAlign: 'center',
+                  }}
+                >
+                  <span style={{ color: '#141413', fontWeight: 600 }}>{safeCurrentPage}</span>
+                  <span style={{ margin: '0 6px', color: 'rgba(20, 20, 19, 0.45)' }}>/</span>
+                  {totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  className="catalog-page-btn"
+                  onClick={(e) => handlePaginationClick(safeCurrentPage + 1, e)}
+                  disabled={safeCurrentPage >= totalPages}
+                  aria-label="Halaman berikutnya"
+                >
+                  {PAGINATION_NEXT_ICON}
+                </button>
+              </div>
+
+              {/* TABLET/DESKTOP (>= 640px): deretan nomor lengkap, 1 baris tanpa patah */}
+              <div className="catalog-pagination-desktop hidden sm:flex flex-nowrap items-center justify-center gap-2">
               {/* Tombol Sebelumnya */}
               <button
                 type="button"
                 className="catalog-page-btn"
-                onClick={() => handlePageChange(safeCurrentPage - 1)}
+                onClick={(e) => handlePaginationClick(safeCurrentPage - 1, e)}
                 disabled={safeCurrentPage <= 1}
                 aria-label="Halaman sebelumnya"
               >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  style={{ position: 'relative', zIndex: 2, display: 'block' }}
-                >
-                  <path d="M19 12H5M12 19l-7-7 7-7" />
-                </svg>
+                {PAGINATION_PREV_ICON}
               </button>
 
               {/* Nomor Halaman & Ellipsis */}
@@ -814,7 +899,7 @@ export default function CatalogPage() {
                     key={`page-${entry}`}
                     type="button"
                     className={isActive ? 'catalog-page-btn is-active' : 'catalog-page-btn'}
-                    onClick={() => handlePageChange(entry)}
+                    onClick={(e) => handlePaginationClick(entry, e)}
                     aria-label={`Halaman ${entry}`}
                     aria-current={isActive ? 'page' : undefined}
                   >
@@ -827,25 +912,13 @@ export default function CatalogPage() {
               <button
                 type="button"
                 className="catalog-page-btn"
-                onClick={() => handlePageChange(safeCurrentPage + 1)}
+                onClick={(e) => handlePaginationClick(safeCurrentPage + 1, e)}
                 disabled={safeCurrentPage >= totalPages}
                 aria-label="Halaman berikutnya"
               >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  style={{ position: 'relative', zIndex: 2, display: 'block' }}
-                >
-                  <path d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
+                {PAGINATION_NEXT_ICON}
               </button>
+              </div>
             </motion.nav>
           )}
 
