@@ -107,11 +107,8 @@ export default function HeroSection() {
 
           {/* CTA Buttons */}
           <div
+            className="hero-cta-group grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2.5 sm:gap-4 w-full sm:w-auto"
             style={{
-              display: 'flex',
-              gap: '16px',
-              flexWrap: 'wrap',
-              alignItems: 'center',
               margin: 0,
               padding: 0,
             }}
@@ -119,7 +116,7 @@ export default function HeroSection() {
             <button
               type="button"
               onClick={handleConsultationClick}
-              className="btn-primary"
+              className="btn-primary hero-cta-primary h-11 sm:h-auto whitespace-nowrap text-xs sm:text-base"
               style={{
                 padding: '13px 30px',
                 fontSize: 16,
@@ -131,7 +128,7 @@ export default function HeroSection() {
             </button>
             <Link
               href="/catalog"
-              className="btn-secondary hero-btn-secondary"
+              className="btn-secondary hero-btn-secondary h-11 sm:h-auto whitespace-nowrap text-xs sm:text-base"
               style={{
                 padding: '12px 28px',
                 fontSize: 16,
@@ -143,11 +140,11 @@ export default function HeroSection() {
             </Link>
             <Link
               href="/pricelist"
+              className="hero-cta-link col-span-2 sm:col-span-1 justify-self-start underline sm:no-underline underline-offset-4"
               style={{
                 color: '#141413',
                 fontSize: 15,
                 fontWeight: 500,
-                textDecoration: 'none',
                 padding: '12px 16px',
                 display: 'inline-flex',
                 alignItems: 'center',

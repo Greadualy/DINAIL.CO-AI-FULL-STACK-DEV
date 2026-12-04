@@ -2439,11 +2439,11 @@ function KonsultasiTab({
 
   // Form states
   const [prevProfileName, setPrevProfileName] = useState(userProfileName);
-  const [customerName, setCustomerName] = useState(userProfileName && userProfileName !== 'Sari Dewi' ? userProfileName : 'Customer');
+  const [customerName, setCustomerName] = useState(userProfileName || 'Customer');
 
   if (userProfileName !== prevProfileName) {
     setPrevProfileName(userProfileName);
-    if (userProfileName && userProfileName !== 'Sari Dewi') {
+    if (userProfileName) {
       setCustomerName(userProfileName);
     }
   }
@@ -3484,7 +3484,7 @@ const loadProfile = (fallbackUser: { name: string; email: string; phone?: string
     name: fallbackUser?.name || 'Customer',
     email: fallbackUser?.email || '',
     phone: fallbackUser?.phone || '',
-    city: 'Yogyakarta',
+    city: '',
   };
 
   if (typeof window === 'undefined') return defaultProfile;
@@ -3492,11 +3492,19 @@ const loadProfile = (fallbackUser: { name: string; email: string; phone?: string
   try {
     const raw = localStorage.getItem(LS_KEY_PROFILE);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      const isMockName = parsed.name === 'Sari Dewi';
-      const cleanName = isMockName ? (fallbackUser?.name || 'Customer') : parsed.name;
+      const parsed = JSON.parse(raw) as { name?: string; email?: string; phone?: string; city?: string } | null;
+      const hasMismatchEmail =
+        Boolean(fallbackUser?.email) &&
+        Boolean(parsed?.email) &&
+        parsed!.email!.trim().toLowerCase() !== fallbackUser!.email.trim().toLowerCase();
+
+      if (!parsed || hasMismatchEmail) {
+        localStorage.removeItem(LS_KEY_PROFILE);
+        return defaultProfile;
+      }
+
       return {
-        name: fallbackUser?.name || cleanName || defaultProfile.name,
+        name: fallbackUser?.name || parsed.name || defaultProfile.name,
         email: fallbackUser?.email || parsed.email || defaultProfile.email,
         phone: parsed.phone || defaultProfile.phone,
         city: parsed.city || defaultProfile.city,
@@ -3687,7 +3695,7 @@ function EditProfileModal({
                   type="tel"
                   value={draftPhone}
                   onChange={(e) => setDraftPhone(e.target.value)}
-                  placeholder="Contoh: 081298765432"
+                  placeholder="Contoh: 0812xxxxxxxx"
                   style={{
                     width: '100%',
                     padding: '11px 14px',
@@ -3890,10 +3898,10 @@ function AkunTab({
   ];
 
   const profileFields = [
-    { label: 'Nama Lengkap', value: profile.name || '-', isEmail: false },
-    { label: 'Email Terdaftar', value: profile.email || '-', isEmail: true },
-    { label: 'Nomor WhatsApp', value: profile.phone || '-', isEmail: false },
-    { label: 'Kota / Wilayah', value: profile.city || '-', isEmail: false },
+    { label: 'Nama Lengkap', value: profile.name || 'Belum diatur', isEmail: false },
+    { label: 'Email Terdaftar', value: profile.email || 'Belum diatur', isEmail: true },
+    { label: 'Nomor WhatsApp', value: profile.phone || 'Belum diatur', isEmail: false },
+    { label: 'Kota / Wilayah', value: profile.city || 'Belum diatur', isEmail: false },
   ];
 
   return (
@@ -4175,7 +4183,7 @@ function ProfileContent() {
     name: currentUser?.name || 'Customer',
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
-    city: 'Yogyakarta',
+    city: '',
   });
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -4431,15 +4439,15 @@ function ProfileContent() {
                             width: 48,
                             height: 48,
                             borderRadius: '50%',
-                            backgroundColor: '#FFFFFF',
-                            color: '#F37338',
+                            backgroundColor: '#141413',
+                            color: '#FFFFFF',
                             fontSize: 19,
                             fontWeight: 700,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             flexShrink: 0,
-                            boxShadow: '0 0 0 2px rgba(255, 255, 255, 0.4)',
+                            boxShadow: '0 0 0 2px rgba(255, 255, 255, 0.35)',
                           }}
                         >
                           {displayInitial}
@@ -4805,7 +4813,28 @@ function ProfileContent() {
                         fontWeight: 600,
                       }}
                     >
-                      <span>Dashboard Admin</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+                        <span style={{ color: '#F37338', display: 'inline-flex', flexShrink: 0 }}>
+                          <svg
+                            className="w-4 h-4"
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="3" y="3" width="7" height="9" rx="1" />
+                            <rect x="14" y="3" width="7" height="5" rx="1" />
+                            <rect x="14" y="12" width="7" height="9" rx="1" />
+                            <rect x="3" y="16" width="7" height="5" rx="1" />
+                          </svg>
+                        </span>
+                        <span>Dashboard Admin</span>
+                      </span>
                       <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>›</span>
                     </Link>
                   )}
@@ -4827,7 +4856,28 @@ function ProfileContent() {
                         fontWeight: 600,
                       }}
                     >
-                      <span>Dashboard Owner</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+                        <span style={{ color: '#F37338', display: 'inline-flex', flexShrink: 0 }}>
+                          <svg
+                            className="w-4 h-4"
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="3" y="3" width="7" height="9" rx="1" />
+                            <rect x="14" y="3" width="7" height="5" rx="1" />
+                            <rect x="14" y="12" width="7" height="9" rx="1" />
+                            <rect x="3" y="16" width="7" height="5" rx="1" />
+                          </svg>
+                        </span>
+                        <span>Dashboard Owner</span>
+                      </span>
                       <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>›</span>
                     </Link>
                   )}

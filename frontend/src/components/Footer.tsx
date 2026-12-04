@@ -382,11 +382,13 @@ export default function Footer() {
             <span style={{ fontWeight: 400 }}>© 2026 dinail.co.</span>
 
             <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
-                gap: '10px',
+                columnGap: '12px',
+                rowGap: '6px',
               }}
             >
               <Link
@@ -402,9 +404,6 @@ export default function Footer() {
               >
                 Kebijakan Privasi
               </Link>
-              <span aria-hidden="true" style={{ opacity: 0.7 }}>
-                ·
-              </span>
               <Link
                 href="/pricelist"
                 style={{ color: '#FFFFFF', textDecoration: 'none', transition: 'opacity 0.2s' }}
@@ -417,9 +416,6 @@ export default function Footer() {
               >
                 Syarat &amp; Ketentuan
               </Link>
-              <span aria-hidden="true" style={{ opacity: 0.7 }}>
-                ·
-              </span>
               <Link
                 href="/profil?tab=ukuran"
                 onClick={(e) => handleProtectedLinkClick(e, '/profil?tab=ukuran')}

@@ -499,9 +499,8 @@ export default function CatalogPage() {
             <div
               role="tablist"
               aria-label="Filter tampilan foto katalog"
-              className="inline-flex items-center rounded-full bg-[#ECE6E0]/60 p-1 self-start sm:self-auto max-w-full overflow-x-auto scrollbar-hidden shrink-0"
+              className="catalog-display-toggle grid grid-cols-3 sm:inline-flex items-center rounded-full bg-[#ECE6E0]/60 p-1 w-full sm:w-auto max-w-full overflow-x-auto scrollbar-hidden shrink-0"
               style={{
-                display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
                 padding: 4,
@@ -761,7 +760,7 @@ export default function CatalogPage() {
                         >
                           {/* Nama Desain */}
                           <h2
-                            className="catalog-card-title lg:text-[16px] font-semibold line-clamp-1"
+                            className="catalog-card-title lg:text-[16px] font-semibold line-clamp-2 lg:line-clamp-1 text-[13px] leading-snug min-h-[2.25rem] lg:min-h-0"
                             style={{
                               fontSize: '18px',
                               fontWeight: 600,

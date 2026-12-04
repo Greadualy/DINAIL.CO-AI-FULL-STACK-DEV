@@ -10,7 +10,15 @@ import React, {
   ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
-import { signInWithPopup, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import {
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut,
+  onAuthStateChanged,
+  User as FirebaseUser,
+} from 'firebase/auth';
 import { auth, googleProvider } from '@/config/firebase';
 import { apiClient } from '@/lib/apiClient';
 
@@ -32,12 +40,6 @@ export interface OpenAuthModalOptions {
   onDismissWithoutLogin?: () => void;
 }
 
-const CUSTOMER_FALLBACK_USER: RoleUser = {
-  role: 'customer',
-  name: 'Sari Dewi',
-  email: 'sari@example.com',
-};
-
 const generateUserId = (): string => {
   const num = Math.floor(1000 + Math.random() * 9000);
   return `DNL-USR-${num}`;
@@ -50,13 +52,66 @@ const normalizeDatabaseRole = (rawRole: unknown): Exclude<UserRole, 'guest' | 'u
   return 'customer';
 };
 
+<<<<<<< HEAD
+=======
+/**
+ * Bersihkan cache sesi user di localStorage saat tidak ada sesi Firebase aktif.
+ */
+function clearAuthCache() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem('dinail_role');
+    localStorage.removeItem('dinail_userId');
+    localStorage.removeItem('dinail_user_profile');
+  } catch {
+    // Abaikan error akses storage
+  }
+}
+
+function mapFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Format alamat email tidak valid.';
+    case 'auth/user-disabled':
+      return 'Akun ini telah dinonaktifkan.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Email atau kata sandi salah. Silakan periksa kembali.';
+    case 'auth/email-already-in-use':
+      return 'Email ini sudah terdaftar. Silakan masuk menggunakan tombol Log In.';
+    case 'auth/weak-password':
+      return 'Kata sandi minimal 6 karakter.';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan gagal. Coba lagi beberapa saat.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Login Google dibatalkan sebelum selesai.';
+    case 'auth/network-request-failed':
+      return 'Koneksi internet bermasalah. Silakan coba lagi.';
+    default:
+      return err instanceof Error && err.message
+        ? err.message
+        : 'Terjadi kesalahan saat autentikasi. Silakan coba lagi.';
+  }
+}
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+
+>>>>>>> f659bec (Penghapusan data dummy)
 interface RoleContextType {
   currentUser: RoleUser | null;
   currentRole: UserRole;
   userId: string | null;
   isAuthLoading: boolean;
-  login: (role: Exclude<UserRole, 'guest'>) => void;
   loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   isModalOpen: boolean;
   openModal: (options?: string | OpenAuthModalOptions) => void;
@@ -141,20 +196,10 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         if (firebaseUser) {
           await syncWithBackend(firebaseUser);
         } else {
-          // Clear any legacy elevated role cache; unauthenticated visitors are strictly guest
-          // (Only allow restoring a local non-privileged customer session if explicitly saved)
-          const savedRole = localStorage.getItem('dinail_role');
-          if (savedRole === 'customer' || savedRole === 'user') {
-            if (isMounted) {
-              setCurrentUser(CUSTOMER_FALLBACK_USER);
-              setUserId(localStorage.getItem('dinail_userId') || generateUserId());
-            }
-          } else {
-            localStorage.removeItem('dinail_role');
-            if (isMounted) {
-              setCurrentUser(null);
-              setUserId(null);
-            }
+          clearAuthCache();
+          if (isMounted) {
+            setCurrentUser(null);
+            setUserId(null);
           }
         }
       } finally {
@@ -182,37 +227,48 @@ export function RoleProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = useCallback(async () => {
     try {
-      setIsAuthLoading(true);
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
         await syncWithBackend(result.user);
         completeLoginSuccess();
       }
     } catch (error: unknown) {
-      console.error('Google Sign-In failed:', error);
-      alert('Login Google dibatalkan atau popup ditutup.');
-    } finally {
-      setIsAuthLoading(false);
+      throw new Error(mapFirebaseAuthError(error));
     }
   }, [syncWithBackend, completeLoginSuccess]);
 
-  // Client-side login never grants privileged roles (admin/owner come strictly from database)
-  const login = useCallback(
-    (_role: Exclude<UserRole, 'guest'>) => {
-      void _role;
-      setCurrentUser(CUSTOMER_FALLBACK_USER);
-      localStorage.setItem('dinail_role', 'customer');
-
-      const existing = localStorage.getItem('dinail_userId');
-      const uid = existing || generateUserId();
-      if (!existing) {
-        localStorage.setItem('dinail_userId', uid);
+  const loginWithEmail = useCallback(
+    async (email: string, password: string) => {
+      try {
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        if (result.user) {
+          await syncWithBackend(result.user);
+          completeLoginSuccess();
+        }
+      } catch (error: unknown) {
+        throw new Error(mapFirebaseAuthError(error));
       }
-      setUserId(uid);
-      setIsAuthLoading(false);
-      completeLoginSuccess();
     },
-    [completeLoginSuccess]
+    [syncWithBackend, completeLoginSuccess]
+  );
+
+  const registerWithEmail = useCallback(
+    async (name: string, email: string, password: string) => {
+      try {
+        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (result.user) {
+          const cleanName = name.trim();
+          if (cleanName) {
+            await updateProfile(result.user, { displayName: cleanName });
+          }
+          await syncWithBackend(result.user);
+          completeLoginSuccess();
+        }
+      } catch (error: unknown) {
+        throw new Error(mapFirebaseAuthError(error));
+      }
+    },
+    [syncWithBackend, completeLoginSuccess]
   );
 
   const logout = useCallback(async () => {
@@ -223,8 +279,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     }
     setCurrentUser(null);
     setUserId(null);
-    localStorage.removeItem('dinail_role');
-    localStorage.removeItem('dinail_userId');
+    clearAuthCache();
   }, []);
 
   const openModal = useCallback((options?: string | OpenAuthModalOptions) => {
@@ -258,8 +313,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         currentRole: currentUser?.role ?? 'guest',
         userId,
         isAuthLoading,
-        login,
         loginWithGoogle,
+        loginWithEmail,
+        registerWithEmail,
         logout,
         isModalOpen,
         openModal,
