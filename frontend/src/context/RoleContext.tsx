@@ -52,8 +52,6 @@ const normalizeDatabaseRole = (rawRole: unknown): Exclude<UserRole, 'guest' | 'u
   return 'customer';
 };
 
-<<<<<<< HEAD
-=======
 /**
  * Bersihkan cache sesi user di localStorage saat tidak ada sesi Firebase aktif.
  */
@@ -101,9 +99,6 @@ function mapFirebaseAuthError(err: unknown): string {
   }
 }
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
->>>>>>> f659bec (Penghapusan data dummy)
 interface RoleContextType {
   currentUser: RoleUser | null;
   currentRole: UserRole;
