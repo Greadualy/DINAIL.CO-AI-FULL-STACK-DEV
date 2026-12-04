@@ -40,6 +40,18 @@ const saveNailSizeSchema = Joi.object({
   }),
 });
 
+const verifyOtpSchema = Joi.object({
+  otp: Joi.string()
+    .trim()
+    .pattern(/^\d{6}$/)
+    .required()
+    .messages({
+      'any.required': 'Kode OTP 6 digit wajib diisi.',
+      'string.empty': 'Kode OTP 6 digit wajib diisi.',
+      'string.pattern.base': 'Kode OTP harus berupa 6 digit angka.',
+    }),
+});
+
 const createConsultationSchema = Joi.object({
   consultationCode: Joi.string().max(64).allow('', null).optional(),
   designName: Joi.string().max(150).allow('', null).optional(),
@@ -107,6 +119,7 @@ const analyzeNailsSchema = Joi.object({
 module.exports = {
   syncUserSchema,
   saveNailSizeSchema,
+  verifyOtpSchema,
   createConsultationSchema,
   updateConsultationSchema,
   analyzePhotoSchema,

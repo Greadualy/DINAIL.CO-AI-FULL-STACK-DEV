@@ -1,4 +1,13 @@
+const crypto = require('crypto');
 const prisma = require('../config/prisma');
+const { auth: firebaseAdminAuth } = require('../config/firebase');
+const { sendOtpEmail } = require('../utils/mailer');
+
+// In-memory OTP store keyed by Firebase UID: { code, email, expiresAt, attempts, lastSentAt }
+const otpStore = new Map();
+const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
+const OTP_MAX_ATTEMPTS = 5;
 
 const syncUser = async (req, res, next) => {
   try {
@@ -13,7 +22,8 @@ const syncUser = async (req, res, next) => {
       });
     }
 
-    const displayName = bodyName || tokenName || 'Customer Dinail';
+    const explicitName = (typeof bodyName === 'string' && bodyName.trim()) || (typeof tokenName === 'string' && tokenName.trim()) || null;
+    const displayName = explicitName || 'Customer Dinail';
     const userPhoto = bodyPhotoUrl || picture || null;
 
     console.log(`[Sync] Upserting user ${userEmail} (${uid})...`);
@@ -22,8 +32,9 @@ const syncUser = async (req, res, next) => {
       where: { firebaseUid: uid },
       update: {
         email: userEmail,
-        name: displayName,
-        photoUrl: userPhoto,
+        // Preserve existing DB name (e.g., manually configured admin/owner accounts) when Firebase has no displayName
+        ...(explicitName ? { name: explicitName } : {}),
+        ...(userPhoto ? { photoUrl: userPhoto } : {}),
         ...(phone ? { phone } : {}),
       },
       create: {
@@ -109,8 +120,126 @@ const saveNailSize = async (req, res, next) => {
   }
 };
 
+const sendOtp = async (req, res, next) => {
+  try {
+    const { uid, email, name: tokenName } = req.user;
+    const recipientEmail = email || req.body?.email;
+    const recipientName = req.body?.name || tokenName || 'Customer Dinail';
+
+    if (!recipientEmail) {
+      return res.status(400).json({
+        success: false,
+        message: 'Alamat email tidak ditemukan untuk pengiriman kode OTP.',
+      });
+    }
+
+    const existing = otpStore.get(uid);
+    const now = Date.now();
+    if (existing && now - existing.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Mohon tunggu ${waitSec} detik sebelum meminta kode OTP baru.`,
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    otpStore.set(uid, {
+      code: otpCode,
+      email: recipientEmail,
+      expiresAt: now + OTP_TTL_MS,
+      attempts: 0,
+      lastSentAt: now,
+    });
+
+    const mailResult = await sendOtpEmail({
+      toEmail: recipientEmail,
+      recipientName,
+      otpCode,
+    });
+
+    const isDevConsole = !mailResult.sent && process.env.NODE_ENV !== 'production';
+
+    return res.status(200).json({
+      success: true,
+      message: isDevConsole
+        ? 'Mode pengembangan: kode OTP dibuat (email provider belum disetel).'
+        : `Kode OTP 6 digit telah dikirim ke ${recipientEmail}.`,
+      ...(isDevConsole ? { devOtp: otpCode } : {}),
+    });
+  } catch (error) {
+    console.error('[Auth] Error sending OTP:', error.message);
+    next(error);
+  }
+};
+
+const verifyOtp = async (req, res, next) => {
+  try {
+    const { uid } = req.user;
+    const submittedOtp = String(req.body?.otp || '').trim();
+    const record = otpStore.get(uid);
+
+    if (!record) {
+      return res.status(400).json({
+        success: false,
+        message: 'Kode OTP tidak ditemukan atau sudah kedaluwarsa. Silakan kirim ulang kode.',
+      });
+    }
+
+    if (Date.now() > record.expiresAt) {
+      otpStore.delete(uid);
+      return res.status(400).json({
+        success: false,
+        message: 'Kode OTP telah kedaluwarsa. Silakan minta kode baru.',
+      });
+    }
+
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      otpStore.delete(uid);
+      return res.status(429).json({
+        success: false,
+        message: 'Terlalu banyak percobaan salah. Silakan kirim ulang kode OTP baru.',
+      });
+    }
+
+    const expectedBuf = Buffer.from(record.code, 'utf8');
+    const submittedBuf = Buffer.from(submittedOtp, 'utf8');
+    const isMatch =
+      expectedBuf.length === submittedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, submittedBuf);
+
+    if (!isMatch) {
+      record.attempts += 1;
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - record.attempts);
+      return res.status(400).json({
+        success: false,
+        message:
+          remaining > 0
+            ? `Kode OTP salah. Sisa percobaan: ${remaining} kali.`
+            : 'Terlalu banyak percobaan salah. Silakan kirim ulang kode OTP baru.',
+      });
+    }
+
+    otpStore.delete(uid);
+
+    if (firebaseAdminAuth && typeof firebaseAdminAuth.updateUser === 'function') {
+      await firebaseAdminAuth.updateUser(uid, { emailVerified: true });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Email berhasil diverifikasi.',
+    });
+  } catch (error) {
+    console.error('[Auth] Error verifying OTP:', error.message);
+    next(error);
+  }
+};
+
 module.exports = {
   syncUser,
   getMe,
   saveNailSize,
+  sendOtp,
+  verifyOtp,
 };
