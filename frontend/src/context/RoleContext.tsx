@@ -99,18 +99,35 @@ function mapFirebaseAuthError(err: unknown): string {
   }
 }
 
+export interface EmailAuthFlowResult {
+  needsOtp: boolean;
+  email: string;
+  devOtp?: string;
+}
+
 interface RoleContextType {
   currentUser: RoleUser | null;
   currentRole: UserRole;
   userId: string | null;
   isAuthLoading: boolean;
   loginWithGoogle: () => Promise<void>;
-  loginWithEmail: (email: string, password: string) => Promise<void>;
-  registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<EmailAuthFlowResult>;
+  registerWithEmail: (name: string, email: string, password: string) => Promise<EmailAuthFlowResult>;
+  verifyEmailOtp: (otp: string) => Promise<void>;
+  resendEmailOtp: () => Promise<{ message: string; devOtp?: string }>;
   logout: () => Promise<void>;
   isModalOpen: boolean;
   openModal: (options?: string | OpenAuthModalOptions) => void;
   closeModal: () => void;
+}
+
+function requiresOtpVerification(firebaseUser: FirebaseUser): boolean {
+  if (firebaseUser.emailVerified) return false;
+  const email = (firebaseUser.email || '').toLowerCase();
+  if (email.endsWith('@dinail.co')) return false;
+  const isPasswordProvider = firebaseUser.providerData.some((p) => p.providerId === 'password');
+  const isGoogleProvider = firebaseUser.providerData.some((p) => p.providerId === 'google.com');
+  return isPasswordProvider && !isGoogleProvider;
 }
 
 const RoleContext = createContext<RoleContextType | undefined>(undefined);
@@ -191,7 +208,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
         if (firebaseUser) {
-          await syncWithBackend(firebaseUser);
+          if (requiresOtpVerification(firebaseUser)) {
+            if (isMounted) {
+              setCurrentUser(null);
+              setUserId(null);
+            }
+          } else {
+            await syncWithBackend(firebaseUser);
+          }
         } else {
           clearAuthCache();
           if (isMounted) {
@@ -249,14 +273,39 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   }, [syncWithBackend, completeLoginSuccess]);
 
   const loginWithEmail = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string): Promise<EmailAuthFlowResult> => {
       try {
         const result = await signInWithEmailAndPassword(auth, email.trim(), password);
         if (result.user) {
+          if (requiresOtpVerification(result.user)) {
+            const idToken = await result.user.getIdToken();
+            const { data } = await apiClient.post(
+              '/api/v1/auth/send-otp',
+              {
+                email: result.user.email || email.trim(),
+                name: result.user.displayName || undefined,
+              },
+              {
+                headers: { Authorization: `Bearer ${idToken}` },
+              }
+            );
+            return {
+              needsOtp: true,
+              email: result.user.email || email.trim(),
+              devOtp: data?.devOtp,
+            };
+          }
           const syncedUser = await syncWithBackend(result.user);
           completeLoginSuccess(syncedUser);
         }
+        return { needsOtp: false, email: email.trim() };
       } catch (error: unknown) {
+        const apiMessage =
+          typeof error === 'object' &&
+          error !== null &&
+          'response' in error &&
+          (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+        if (apiMessage) throw new Error(apiMessage);
         throw new Error(mapFirebaseAuthError(error));
       }
     },
@@ -264,23 +313,109 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   );
 
   const registerWithEmail = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (name: string, email: string, password: string): Promise<EmailAuthFlowResult> => {
       try {
-        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const cleanEmail = email.trim();
+        const cleanName = name.trim();
+        const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         if (result.user) {
-          const cleanName = name.trim();
           if (cleanName) {
             await updateProfile(result.user, { displayName: cleanName });
           }
-          const syncedUser = await syncWithBackend(result.user);
-          completeLoginSuccess(syncedUser);
+          const idToken = await result.user.getIdToken(true);
+          const { data } = await apiClient.post(
+            '/api/v1/auth/send-otp',
+            {
+              name: cleanName || undefined,
+              email: cleanEmail,
+            },
+            {
+              headers: { Authorization: `Bearer ${idToken}` },
+            }
+          );
+          return {
+            needsOtp: true,
+            email: cleanEmail,
+            devOtp: data?.devOtp,
+          };
         }
+        return { needsOtp: false, email: cleanEmail };
       } catch (error: unknown) {
+        const apiMessage =
+          typeof error === 'object' &&
+          error !== null &&
+          'response' in error &&
+          (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+        if (apiMessage) throw new Error(apiMessage);
+        throw new Error(mapFirebaseAuthError(error));
+      }
+    },
+    []
+  );
+
+  const verifyEmailOtp = useCallback(
+    async (otp: string) => {
+      const user = auth.currentUser;
+      if (!user) {
+        throw new Error('Sesi pendaftaran tidak ditemukan. Silakan daftar atau masuk ulang.');
+      }
+      try {
+        const idToken = await user.getIdToken();
+        await apiClient.post(
+          '/api/v1/auth/verify-otp',
+          { otp },
+          {
+            headers: { Authorization: `Bearer ${idToken}` },
+          }
+        );
+        await user.reload();
+        await user.getIdToken(true);
+        const syncedUser = await syncWithBackend(user);
+        completeLoginSuccess(syncedUser);
+      } catch (error: unknown) {
+        const apiMessage =
+          typeof error === 'object' &&
+          error !== null &&
+          'response' in error &&
+          (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+        if (apiMessage) throw new Error(apiMessage);
         throw new Error(mapFirebaseAuthError(error));
       }
     },
     [syncWithBackend, completeLoginSuccess]
   );
+
+  const resendEmailOtp = useCallback(async (): Promise<{ message: string; devOtp?: string }> => {
+    const user = auth.currentUser;
+    if (!user) {
+      throw new Error('Sesi pendaftaran tidak ditemukan. Silakan masuk ulang.');
+    }
+    try {
+      const idToken = await user.getIdToken();
+      const { data } = await apiClient.post(
+        '/api/v1/auth/send-otp',
+        {
+          email: user.email || undefined,
+          name: user.displayName || undefined,
+        },
+        {
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
+      return {
+        message: data?.message || 'Kode OTP baru telah dikirim.',
+        devOtp: data?.devOtp,
+      };
+    } catch (error: unknown) {
+      const apiMessage =
+        typeof error === 'object' &&
+        error !== null &&
+        'response' in error &&
+        (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+      if (apiMessage) throw new Error(apiMessage);
+      throw new Error('Gagal mengirim ulang kode OTP. Silakan coba lagi.');
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     try {
@@ -327,6 +462,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         loginWithGoogle,
         loginWithEmail,
         registerWithEmail,
+        verifyEmailOtp,
+        resendEmailOtp,
         logout,
         isModalOpen,
         openModal,

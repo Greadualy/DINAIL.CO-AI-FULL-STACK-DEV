@@ -1,28 +1,68 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useRole } from '@/context/RoleContext';
 
-type AuthModalMode = 'providers' | 'signin' | 'signup';
+type AuthModalMode = 'providers' | 'signin' | 'signup' | 'otp';
+
+const OTP_LENGTH = 6;
+const OTP_RESEND_SECONDS = 60;
 
 export default function RoleSwitcherModal() {
-  const { isModalOpen, closeModal, loginWithGoogle, loginWithEmail, registerWithEmail } = useRole();
+  const {
+    isModalOpen,
+    closeModal,
+    loginWithGoogle,
+    loginWithEmail,
+    registerWithEmail,
+    verifyEmailOtp,
+    resendEmailOtp,
+  } = useRole();
   const [mode, setMode] = useState<AuthModalMode>('providers');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
+  const [otpEmail, setOtpEmail] = useState('');
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const resetModalState = () => {
     setMode('providers');
     setName('');
     setEmail('');
     setPassword('');
+    setOtpDigits(Array(OTP_LENGTH).fill(''));
+    setOtpEmail('');
+    setDevOtpHint(null);
+    setResendCooldown(0);
+    setInfoMessage(null);
     setErrorMessage(null);
     setIsSubmitting(false);
   };
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  useEffect(() => {
+    if (mode === 'otp') {
+      const timer = setTimeout(() => {
+        otpInputRefs.current[0]?.focus();
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+  }, [mode]);
 
   useEffect(() => {
     if (!isModalOpen) {
@@ -83,16 +123,151 @@ export default function RoleSwitcherModal() {
     }
 
     setErrorMessage(null);
+    setInfoMessage(null);
     setIsSubmitting(true);
     try {
-      if (mode === 'signup') {
-        await registerWithEmail(name, cleanEmail, password);
-      } else {
-        await loginWithEmail(cleanEmail, password);
+      const flowResult =
+        mode === 'signup'
+          ? await registerWithEmail(name, cleanEmail, password)
+          : await loginWithEmail(cleanEmail, password);
+
+      if (flowResult.needsOtp) {
+        setOtpEmail(flowResult.email);
+        setOtpDigits(Array(OTP_LENGTH).fill(''));
+        setDevOtpHint(flowResult.devOtp || null);
+        setResendCooldown(OTP_RESEND_SECONDS);
+        setMode('otp');
       }
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Gagal masuk dengan email. Silakan coba lagi.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOtpDigitChange = (index: number, rawValue: string) => {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    setErrorMessage(null);
+
+    if (!digitsOnly) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    // Handle multi-digit input (e.g. mobile SMS/email autofill or paste)
+    if (digitsOnly.length > 1) {
+      const pasted = digitsOnly.slice(0, OTP_LENGTH).split('');
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        for (let i = 0; i < OTP_LENGTH; i++) {
+          if (i < pasted.length) {
+            next[i] = pasted[i];
+          }
+        }
+        return next;
+      });
+      const targetIdx = Math.min(pasted.length, OTP_LENGTH - 1);
+      otpInputRefs.current[targetIdx]?.focus();
+      return;
+    }
+
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      next[index] = digitsOnly;
+      return next;
+    });
+
+    if (index < OTP_LENGTH - 1) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        otpInputRefs.current[index - 1]?.focus();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+      }
+      e.preventDefault();
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < OTP_LENGTH - 1) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData('text');
+    const digitsOnly = pastedText.replace(/\D/g, '').slice(0, OTP_LENGTH);
+    if (!digitsOnly) return;
+
+    setErrorMessage(null);
+    const next = Array(OTP_LENGTH).fill('');
+    for (let i = 0; i < digitsOnly.length; i++) {
+      next[i] = digitsOnly[i];
+    }
+    setOtpDigits(next);
+
+    const focusIdx = Math.min(digitsOnly.length, OTP_LENGTH - 1);
+    otpInputRefs.current[focusIdx]?.focus();
+  };
+
+  const handleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const code = otpDigits.join('');
+    if (code.length !== OTP_LENGTH) {
+      setErrorMessage('Mohon masukkan lengkap 6 digit kode OTP.');
+      return;
+    }
+
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setIsSubmitting(true);
+    try {
+      await verifyEmailOtp(code);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Kode OTP tidak valid. Silakan coba lagi.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (isSubmitting || resendCooldown > 0) return;
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setIsSubmitting(true);
+    try {
+      const res = await resendEmailOtp();
+      setDevOtpHint(res.devOtp || null);
+      setInfoMessage(res.message);
+      setResendCooldown(OTP_RESEND_SECONDS);
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      otpInputRefs.current[0]?.focus();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal mengirim ulang kode OTP.'
       );
     } finally {
       setIsSubmitting(false);
@@ -245,22 +420,44 @@ export default function RoleSwitcherModal() {
                   margin: '0 0 6px 0',
                 }}
               >
-                dinail.co
+                {mode === 'otp' ? 'OTP Verification' : 'dinail.co'}
               </h2>
               <p
                 style={{
                   fontSize: '14px',
                   color: '#767676',
                   margin: 0,
+                  lineHeight: 1.5,
                 }}
               >
-                {mode === 'signin'
-                  ? 'Masuk ke akunmu dengan email & kata sandi'
-                  : mode === 'signup'
-                    ? 'Buat akun baru menggunakan email'
-                    : 'Masuk untuk menyimpan ukuran kuku & konsultasimu'}
+                {mode === 'otp'
+                  ? `Masukkan 6 digit kode verifikasi yang dikirim ke ${otpEmail || email}`
+                  : mode === 'signin'
+                    ? 'Masuk ke akunmu dengan email & kata sandi'
+                    : mode === 'signup'
+                      ? 'Buat akun baru menggunakan email'
+                      : 'Masuk untuk menyimpan ukuran kuku & konsultasimu'}
               </p>
             </div>
+
+            {infoMessage && (
+              <div
+                role="status"
+                style={{
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  backgroundColor: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  color: '#047857',
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  lineHeight: 1.45,
+                }}
+              >
+                {infoMessage}
+              </div>
+            )}
 
             {errorMessage && (
               <div
@@ -439,6 +636,112 @@ export default function RoleSwitcherModal() {
                   </button>
                 </div>
               </>
+            ) : mode === 'otp' ? (
+              /* Form Verifikasi 6-Digit OTP (Mendukung Copy-Paste) */
+              <form onSubmit={handleOtpSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {devOtpHint && (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      backgroundColor: '#FFF7ED',
+                      border: '1px solid #FED7AA',
+                      color: '#9A3412',
+                      fontSize: 12.5,
+                      textAlign: 'center',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Mode Dev (email belum disetel) — Kode OTP: <strong style={{ letterSpacing: 2 }}>{devOtpHint}</strong>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                    gap: 8,
+                    width: '100%',
+                  }}
+                >
+                  {otpDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        otpInputRefs.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                      maxLength={OTP_LENGTH}
+                      value={digit}
+                      onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                      onPaste={handleOtpPaste}
+                      aria-label={`Digit OTP ke-${idx + 1}`}
+                      disabled={isSubmitting}
+                      style={{
+                        width: '100%',
+                        height: 52,
+                        textAlign: 'center',
+                        fontSize: 20,
+                        fontWeight: 700,
+                        borderRadius: 12,
+                        border: digit ? '1.5px solid #F37338' : '1.5px solid #E5DFD7',
+                        backgroundColor: digit ? '#FFF9F5' : '#FAF8F5',
+                        color: '#141413',
+                        outline: 'none',
+                        fontFamily: 'inherit',
+                        transition: 'border-color 0.16s ease, background-color 0.16s ease',
+                      }}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting || otpDigits.join('').length !== OTP_LENGTH}
+                  className="btn-primary w-full rounded-full"
+                  style={{
+                    marginTop: 2,
+                    width: '100%',
+                    height: 48,
+                    fontSize: 14,
+                    fontWeight: 600,
+                    fontFamily: 'inherit',
+                    opacity: otpDigits.join('').length !== OTP_LENGTH && !isSubmitting ? 0.65 : 1,
+                  }}
+                >
+                  <span>{isSubmitting ? 'Memverifikasi...' : 'Verifikasi & Masuk'}</span>
+                </button>
+
+                <div style={{ textAlign: 'center', fontSize: 13, color: '#767676' }}>
+                  <span>Belum menerima kode? </span>
+                  {resendCooldown > 0 ? (
+                    <span style={{ color: '#9A948E', fontWeight: 600 }}>
+                      Kirim ulang ({resendCooldown}s)
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={isSubmitting}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        color: '#F37338',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      Kirim Ulang Kode
+                    </button>
+                  )}
+                </div>
+              </form>
             ) : (
               /* Form Email & Password (Sign In / Sign Up) */
               <form onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
