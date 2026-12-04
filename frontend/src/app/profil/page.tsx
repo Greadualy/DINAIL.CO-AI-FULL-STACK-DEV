@@ -4190,6 +4190,24 @@ function ProfileContent() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Proteksi tab khusus Admin & Owner: paksa tampilan aktif selalu ke "Akun Saya"
+  // meskipun URL memiliki query ?tab=konsultasi atau ?tab=ukuran
+  useEffect(() => {
+    if (!hasDashboardAccess) return;
+    if (activeMenu !== 'akun') {
+      const timer = setTimeout(() => setActiveMenu('akun'), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [hasDashboardAccess, activeMenu]);
+
+  useEffect(() => {
+    if (!hasDashboardAccess) return;
+    if (mobileView === 'ukuran' || mobileView === 'konsultasi') {
+      const timer = setTimeout(() => setMobileView('akun'), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [hasDashboardAccess, mobileView]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setProfile(loadProfile(currentUser));
@@ -4562,8 +4580,8 @@ function ProfileContent() {
                   </div>
                 </div>
 
-                {/* 2. Banner Pengingat Ukuran Kuku (Hanya jika ukuran kuku belum disimpan) */}
-                {!mobileNailData && (
+                {/* 2. Banner Pengingat Ukuran Kuku (Khusus Customer, jika ukuran kuku belum disimpan) */}
+                {!hasDashboardAccess && !mobileNailData && (
                   <div
                     style={{
                       margin: '12px 16px 0',
@@ -4603,7 +4621,8 @@ function ProfileContent() {
                   </div>
                 )}
 
-                {/* 3. Kartu "Konsultasi Saya" — Grid 4 Ikon Status */}
+                {/* 3. Kartu "Konsultasi Saya" — Grid 4 Ikon Status (Khusus Customer) */}
+                {!hasDashboardAccess && (
                 <div
                   style={{
                     margin: '12px 16px 0',
@@ -4717,6 +4736,7 @@ function ProfileContent() {
                     ))}
                   </div>
                 </div>
+                )}
 
                 {/* 4. Kartu Daftar Menu Profil */}
                 <div
@@ -4729,7 +4749,8 @@ function ProfileContent() {
                     overflow: 'hidden',
                   }}
                 >
-                  {/* Baris 1: Ukuran Kuku Saya */}
+                  {/* Baris 1: Ukuran Kuku Saya (Khusus Customer) */}
+                  {!hasDashboardAccess && (
                   <button
                     type="button"
                     onClick={() => openMobileSubView('ukuran')}
@@ -4764,6 +4785,7 @@ function ProfileContent() {
                       <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>›</span>
                     </span>
                   </button>
+                  )}
 
                   {/* Baris 2: Akun Saya */}
                   <button
@@ -5117,10 +5139,12 @@ function ProfileContent() {
               {/* Garis Pembatas Tipis (1px solid #EAE6E1) */}
               <div style={{ height: 1, background: '#EAE6E1', marginBottom: 14 }} />
 
-              {/* Menu Navigasi Vertikal: Akun Saya -> Ukuran Kuku Saya -> Konsultasi Saya -> Keluar */}
+              {/* Menu Navigasi Vertikal: Customer (4 menu) | Admin & Owner (Akun Saya + Keluar) */}
               <nav className="profil-nav-menu">
-                {MENU_ITEMS.map((item) => {
-                  const isActive = activeMenu === item.key;
+                {MENU_ITEMS.filter(
+                  (item) => !hasDashboardAccess || item.key === 'akun' || item.key === 'keluar'
+                ).map((item) => {
+                  const isActive = (hasDashboardAccess ? 'akun' : activeMenu) === item.key;
                   const isLogout = item.key === 'keluar';
                   return (
                     <button
@@ -5159,7 +5183,7 @@ function ProfileContent() {
                 })}
               </nav>
 
-              {/* Quick links ke Catalog & Price List (disembunyikan di mobile < 1024px) */}
+              {/* Quick links ke Catalog & Price List (Customer) + Tombol Dashboard (Admin/Owner) */}
               <div
                 className={
                   hasDashboardAccess
@@ -5168,40 +5192,44 @@ function ProfileContent() {
                 }
                 style={{ marginTop: 24, paddingTop: 18, borderTop: '1px solid #EAE6E1' }}
               >
-                <Link
-                  href="/catalog"
-                  className="hidden lg:block profil-desktop-only-link"
-                  style={{
-                    display: 'block',
-                    fontSize: 13,
-                    color: '#696969',
-                    textDecoration: 'none',
-                    padding: '5px 0',
-                    transition: 'color 0.2s',
-                  }}
-                >
-                  Lihat Catalog
-                </Link>
-                <Link
-                  href="/pricelist"
-                  className="hidden lg:block profil-desktop-only-link"
-                  style={{
-                    display: 'block',
-                    fontSize: 13,
-                    color: '#696969',
-                    textDecoration: 'none',
-                    padding: '5px 0',
-                    transition: 'color 0.2s',
-                  }}
-                >
-                  Cek Daftar Harga
-                </Link>
+                {!hasDashboardAccess && (
+                  <>
+                    <Link
+                      href="/catalog"
+                      className="hidden lg:block profil-desktop-only-link"
+                      style={{
+                        display: 'block',
+                        fontSize: 13,
+                        color: '#696969',
+                        textDecoration: 'none',
+                        padding: '5px 0',
+                        transition: 'color 0.2s',
+                      }}
+                    >
+                      Lihat Catalog
+                    </Link>
+                    <Link
+                      href="/pricelist"
+                      className="hidden lg:block profil-desktop-only-link"
+                      style={{
+                        display: 'block',
+                        fontSize: 13,
+                        color: '#696969',
+                        textDecoration: 'none',
+                        padding: '5px 0',
+                        transition: 'color 0.2s',
+                      }}
+                    >
+                      Cek Daftar Harga
+                    </Link>
+                  </>
+                )}
                 {isAdminRole && (
                   <Link
                     href="/admin"
-                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold mt-2"
+                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold"
                     style={{
-                      marginTop: 10,
+                      marginTop: 0,
                       width: '100%',
                       padding: '10px 16px',
                       fontSize: 12,
@@ -5215,9 +5243,9 @@ function ProfileContent() {
                 {isOwnerRole && (
                   <Link
                     href="/owner"
-                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold mt-2"
+                    className="btn-secondary w-full inline-flex items-center justify-center text-center rounded-full px-4 py-2.5 text-xs font-semibold"
                     style={{
-                      marginTop: 10,
+                      marginTop: 0,
                       width: '100%',
                       padding: '10px 16px',
                       fontSize: 12,
@@ -5233,17 +5261,17 @@ function ProfileContent() {
 
             {/* ── 2. AREA KONTEN KANAN ── */}
             <section className="profil-content">
-              {activeMenu === 'akun' && (
+              {(activeMenu === 'akun' || hasDashboardAccess) && (
                 <AkunTab
                   profile={profile}
                   userId={userId}
                   onOpenEdit={() => setIsEditProfileOpen(true)}
                 />
               )}
-              {activeMenu === 'ukuran' && (
+              {!hasDashboardAccess && activeMenu === 'ukuran' && (
                 <UkuranKukuTab userId={userId} />
               )}
-              {activeMenu === 'konsultasi' && (
+              {!hasDashboardAccess && activeMenu === 'konsultasi' && (
                 <KonsultasiTab
                   key={`${userId || 'guest'}-${profile.name}`}
                   userId={userId}

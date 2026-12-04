@@ -126,7 +126,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const onDismissRef = useRef<(() => void) | null>(null);
 
   // Sync Firebase ID token to Backend Database to obtain authoritative role
-  const syncWithBackend = useCallback(async (firebaseUser: FirebaseUser) => {
+  const syncWithBackend = useCallback(async (firebaseUser: FirebaseUser): Promise<RoleUser> => {
     try {
       const idToken = await firebaseUser.getIdToken();
 
@@ -163,6 +163,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           : generateUserId();
         setUserId(uid);
         localStorage.setItem('dinail_userId', uid);
+        return mappedUser;
       } else {
         throw new Error(data.message || 'Gagal sinkronisasi data dengan backend.');
       }
@@ -180,6 +181,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       const uid = existing || generateUserId();
       if (!existing) localStorage.setItem('dinail_userId', uid);
       setUserId(uid);
+      return fallbackUser;
     }
   }, []);
 
@@ -210,22 +212,36 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     };
   }, [syncWithBackend]);
 
-  const completeLoginSuccess = useCallback(() => {
-    const target = pendingRedirectRef.current;
-    pendingRedirectRef.current = null;
-    onDismissRef.current = null;
-    setIsModalOpen(false);
-    if (target) {
-      router.push(target);
-    }
-  }, [router]);
+  const completeLoginSuccess = useCallback(
+    (syncedUser?: RoleUser) => {
+      const target = pendingRedirectRef.current;
+      pendingRedirectRef.current = null;
+      onDismissRef.current = null;
+      setIsModalOpen(false);
+
+      const resolvedRole = syncedUser?.role?.toLowerCase();
+      if (resolvedRole === 'owner') {
+        router.replace('/owner');
+        return;
+      }
+      if (resolvedRole === 'admin') {
+        router.replace('/admin');
+        return;
+      }
+
+      if (target) {
+        router.push(target);
+      }
+    },
+    [router]
+  );
 
   const loginWithGoogle = useCallback(async () => {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
-        await syncWithBackend(result.user);
-        completeLoginSuccess();
+        const syncedUser = await syncWithBackend(result.user);
+        completeLoginSuccess(syncedUser);
       }
     } catch (error: unknown) {
       throw new Error(mapFirebaseAuthError(error));
@@ -237,8 +253,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       try {
         const result = await signInWithEmailAndPassword(auth, email.trim(), password);
         if (result.user) {
-          await syncWithBackend(result.user);
-          completeLoginSuccess();
+          const syncedUser = await syncWithBackend(result.user);
+          completeLoginSuccess(syncedUser);
         }
       } catch (error: unknown) {
         throw new Error(mapFirebaseAuthError(error));
@@ -256,8 +272,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           if (cleanName) {
             await updateProfile(result.user, { displayName: cleanName });
           }
-          await syncWithBackend(result.user);
-          completeLoginSuccess();
+          const syncedUser = await syncWithBackend(result.user);
+          completeLoginSuccess(syncedUser);
         }
       } catch (error: unknown) {
         throw new Error(mapFirebaseAuthError(error));
