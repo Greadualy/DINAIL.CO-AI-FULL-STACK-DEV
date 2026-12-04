@@ -13,7 +13,8 @@ const syncUser = async (req, res, next) => {
       });
     }
 
-    const displayName = bodyName || tokenName || 'Customer Dinail';
+    const explicitName = (typeof bodyName === 'string' && bodyName.trim()) || (typeof tokenName === 'string' && tokenName.trim()) || null;
+    const displayName = explicitName || 'Customer Dinail';
     const userPhoto = bodyPhotoUrl || picture || null;
 
     console.log(`[Sync] Upserting user ${userEmail} (${uid})...`);
@@ -22,8 +23,9 @@ const syncUser = async (req, res, next) => {
       where: { firebaseUid: uid },
       update: {
         email: userEmail,
-        name: displayName,
-        photoUrl: userPhoto,
+        // Preserve existing DB name (e.g., manually configured admin/owner accounts) when Firebase has no displayName
+        ...(explicitName ? { name: explicitName } : {}),
+        ...(userPhoto ? { photoUrl: userPhoto } : {}),
         ...(phone ? { phone } : {}),
       },
       create: {
