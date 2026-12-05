@@ -12,7 +12,7 @@ const OTP_MAX_ATTEMPTS = 5;
 const syncUser = async (req, res, next) => {
   try {
     const { uid, email, name: tokenName, picture } = req.user;
-    const { name: bodyName, photoUrl: bodyPhotoUrl, phone } = req.body || {};
+    const { name: bodyName, photoUrl: bodyPhotoUrl, phone, city } = req.body || {};
 
     const userEmail = email || req.body?.email;
     if (!userEmail) {
@@ -25,29 +25,64 @@ const syncUser = async (req, res, next) => {
     const explicitName = (typeof bodyName === 'string' && bodyName.trim()) || (typeof tokenName === 'string' && tokenName.trim()) || null;
     const displayName = explicitName || 'Customer Dinail';
     const userPhoto = bodyPhotoUrl || picture || null;
+    const cleanPhone = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
+    const cleanCity = typeof city === 'string' && city.trim() ? city.trim() : null;
 
-    console.log(`[Sync] Upserting user ${userEmail} (${uid})...`);
+    console.log(`[Sync] Syncing user ${userEmail} (${uid})...`);
 
-    const user = await prisma.user.upsert({
+    let user = await prisma.user.findUnique({
       where: { firebaseUid: uid },
-      update: {
-        email: userEmail,
-        // Preserve existing DB name (e.g., manually configured admin/owner accounts) when Firebase has no displayName
-        ...(explicitName ? { name: explicitName } : {}),
-        ...(userPhoto ? { photoUrl: userPhoto } : {}),
-        ...(phone ? { phone } : {}),
-      },
-      create: {
-        firebaseUid: uid,
-        email: userEmail,
-        name: displayName,
-        photoUrl: userPhoto,
-        phone: phone || null,
-        role: 'customer',
-      },
     });
 
-    console.log(`[Sync] User upserted successfully: ${user.id}`);
+    if (user) {
+      const updateData = {};
+      if (user.email !== userEmail) {
+        updateData.email = userEmail;
+      }
+      if ((!user.name || user.name === 'Customer Dinail') && explicitName) {
+        updateData.name = explicitName;
+      }
+      if (!user.photoUrl && userPhoto) {
+        updateData.photoUrl = userPhoto;
+      }
+      if (!user.phone && cleanPhone) {
+        updateData.phone = cleanPhone;
+      }
+      if (!user.city && cleanCity) {
+        updateData.city = cleanCity;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        user = await prisma.user.update({
+          where: { firebaseUid: uid },
+          data: updateData,
+        });
+      }
+    } else {
+      try {
+        user = await prisma.user.create({
+          data: {
+            firebaseUid: uid,
+            email: userEmail,
+            name: displayName,
+            photoUrl: userPhoto,
+            phone: cleanPhone,
+            city: cleanCity,
+            role: 'customer',
+          },
+        });
+      } catch (createError) {
+        if (createError && createError.code === 'P2002') {
+          user = await prisma.user.findUnique({
+            where: { firebaseUid: uid },
+          });
+        } else {
+          throw createError;
+        }
+      }
+    }
+
+    console.log(`[Sync] User synced successfully: ${user.id}`);
 
     return res.status(200).json({
       success: true,

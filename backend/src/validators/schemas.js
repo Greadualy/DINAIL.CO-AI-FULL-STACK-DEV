@@ -28,6 +28,7 @@ const syncUserSchema = Joi.object({
   name: Joi.string().max(120).allow('', null).optional(),
   photoUrl: Joi.string().max(2048).allow('', null).optional(),
   phone: Joi.string().max(30).allow('', null).optional(),
+  city: Joi.string().max(100).allow('', null).optional(),
   email: Joi.string().email({ tlds: { allow: false } }).allow('', null).optional(),
 });
 

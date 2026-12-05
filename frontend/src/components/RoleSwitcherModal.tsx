@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useRole } from '@/context/RoleContext';
+import CityCombobox from './CityCombobox';
 
-type AuthModalMode = 'providers' | 'signin' | 'signup' | 'otp';
+type AuthModalMode = 'providers' | 'signin' | 'signup' | 'otp' | 'forgot-password';
 
 const OTP_LENGTH = 6;
 const OTP_RESEND_SECONDS = 60;
@@ -18,11 +19,16 @@ export default function RoleSwitcherModal() {
     registerWithEmail,
     verifyEmailOtp,
     resendEmailOtp,
+    sendPasswordReset,
   } = useRole();
   const [mode, setMode] = useState<AuthModalMode>('providers');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [otpEmail, setOtpEmail] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
@@ -37,7 +43,11 @@ export default function RoleSwitcherModal() {
     setMode('providers');
     setName('');
     setEmail('');
+    setPhone('');
+    setCity('');
     setPassword('');
+    setShowPassword(false);
+    setResetSent(false);
     setOtpDigits(Array(OTP_LENGTH).fill(''));
     setOtpEmail('');
     setDevOtpHint(null);
@@ -97,9 +107,41 @@ export default function RoleSwitcherModal() {
     }
   };
 
-  const handleOpenEmailMode = (targetMode: 'signin' | 'signup') => {
+  const handleOpenEmailMode = (targetMode: 'signin' | 'signup' | 'forgot-password') => {
     setErrorMessage(null);
+    setInfoMessage(null);
+    setShowPassword(false);
+    setResetSent(false);
     setMode(targetMode);
+  };
+
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMessage('Mohon masukkan alamat email terlebih dahulu.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMessage('Format alamat email tidak valid.');
+      return;
+    }
+
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setIsSubmitting(true);
+    try {
+      await sendPasswordReset(cleanEmail);
+      setResetSent(true);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal mengirim tautan atur ulang kata sandi.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
@@ -116,6 +158,15 @@ export default function RoleSwitcherModal() {
         setErrorMessage('Mohon masukkan nama lengkapmu.');
         return;
       }
+      const normalizedPhone = phone.replace(/[\s-]/g, '').trim();
+      if (!normalizedPhone || !/^(\+?\d{9,15})$/.test(normalizedPhone)) {
+        setErrorMessage('Mohon masukkan nomor WhatsApp yang valid (9–15 digit angka).');
+        return;
+      }
+      if (!city.trim()) {
+        setErrorMessage('Mohon pilih atau ketik alamat / kotamu.');
+        return;
+      }
       if (password.length < 6) {
         setErrorMessage('Kata sandi minimal 6 karakter.');
         return;
@@ -128,7 +179,7 @@ export default function RoleSwitcherModal() {
     try {
       const flowResult =
         mode === 'signup'
-          ? await registerWithEmail(name, cleanEmail, password)
+          ? await registerWithEmail(name, cleanEmail, password, phone.replace(/[\s-]/g, '').trim(), city.trim())
           : await loginWithEmail(cleanEmail, password);
 
       if (flowResult.needsOtp) {
@@ -276,16 +327,17 @@ export default function RoleSwitcherModal() {
 
   const inputStyle: React.CSSProperties = {
     width: '100%',
-    height: 46,
+    height: 48,
     padding: '0 14px',
-    borderRadius: 12,
-    border: '1.5px solid #E5DFD7',
-    backgroundColor: '#FAF8F5',
+    borderRadius: 14,
+    border: '1px solid #E2DFDA',
+    backgroundColor: '#FAF8F6',
     fontSize: 14,
     color: '#141413',
     outline: 'none',
     fontFamily: 'inherit',
-    transition: 'border-color 0.16s ease, background-color 0.16s ease',
+    transition: 'border-color 0.18s ease, background-color 0.18s ease',
+    boxSizing: 'border-box',
   };
 
   return (
@@ -315,8 +367,36 @@ export default function RoleSwitcherModal() {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '20px',
+            fontFamily: 'var(--font-sans), Montserrat, sans-serif',
           }}
         >
+          <style>{`
+            .dinail-auth-input:focus {
+              border-color: #141413 !important;
+              background-color: #FFFFFF !important;
+            }
+            .dinail-auth-circle-btn {
+              background-color: #F3F0EE;
+              transition: background-color 0.2s ease;
+            }
+            .dinail-auth-circle-btn:hover:not(:disabled) {
+              background-color: #EAE6E1;
+            }
+            .dinail-auth-eye-btn {
+              color: #696969;
+              transition: color 0.18s ease;
+            }
+            .dinail-auth-eye-btn:hover:not(:disabled) {
+              color: #141413;
+            }
+            .dinail-auth-forgot-btn {
+              color: #696969;
+              transition: color 0.18s ease;
+            }
+            .dinail-auth-forgot-btn:hover:not(:disabled) {
+              color: #F37338;
+            }
+          `}</style>
           {/* 2. Container Card Popup */}
           <motion.div
             key="dinail-auth-modal-card"
@@ -330,17 +410,21 @@ export default function RoleSwitcherModal() {
               borderRadius: '32px',
               padding: '32px 28px',
               maxWidth: '420px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
               width: '100%',
               boxShadow: '0px 24px 48px rgba(0, 0, 0, 0.14)',
               position: 'relative',
               display: 'flex',
               flexDirection: 'column',
               boxSizing: 'border-box',
+              fontFamily: 'var(--font-sans), Montserrat, sans-serif',
             }}
           >
-            {/* Tombol Tutup Silang (Close Button) */}
+            {/* Tombol Tutup (Close Button) */}
             <button
               type="button"
+              className="dinail-auth-circle-btn"
               onClick={() => {
                 if (!isSubmitting) closeModal();
               }}
@@ -350,57 +434,52 @@ export default function RoleSwitcherModal() {
                 position: 'absolute',
                 top: 22,
                 right: 22,
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 borderRadius: '50%',
                 border: 'none',
-                backgroundColor: '#F3F0EE',
                 color: '#141413',
                 cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                fontSize: 18,
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                transition: 'opacity 0.2s, transform 0.15s',
-              }}
-              onMouseEnter={(e) => {
-                if (!isSubmitting) {
-                  e.currentTarget.style.opacity = '0.75';
-                  e.currentTarget.style.transform = 'scale(1.06)';
-                }
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.opacity = '1';
-                e.currentTarget.style.transform = 'scale(1)';
+                padding: 0,
               }}
             >
-              &times;
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
             </button>
 
-            {/* Tombol Kembali (Saat di form Email) */}
+            {/* Tombol Kembali */}
             {mode !== 'providers' && (
               <button
                 type="button"
+                className="dinail-auth-circle-btn"
                 onClick={() => {
                   setErrorMessage(null);
-                  setMode('providers');
+                  setInfoMessage(null);
+                  setShowPassword(false);
+                  setResetSent(false);
+                  setMode(mode === 'forgot-password' ? 'signin' : 'providers');
                 }}
                 disabled={isSubmitting}
-                aria-label="Kembali ke pilihan masuk"
+                aria-label={mode === 'forgot-password' ? 'Kembali ke halaman masuk' : 'Kembali ke pilihan masuk'}
                 style={{
                   position: 'absolute',
                   top: 22,
                   left: 22,
-                  width: 32,
-                  height: 32,
+                  width: 34,
+                  height: 34,
                   borderRadius: '50%',
                   border: 'none',
-                  backgroundColor: '#F3F0EE',
                   color: '#141413',
                   cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  padding: 0,
                 }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -418,9 +497,10 @@ export default function RoleSwitcherModal() {
                   color: '#141413',
                   letterSpacing: '-0.02em',
                   margin: '0 0 6px 0',
+                  fontFamily: 'inherit',
                 }}
               >
-                {mode === 'otp' ? 'OTP Verification' : 'dinail.co'}
+                {mode === 'otp' ? 'Verifikasi OTP' : 'dinail.co'}
               </h2>
               <p
                 style={{
@@ -428,15 +508,18 @@ export default function RoleSwitcherModal() {
                   color: '#767676',
                   margin: 0,
                   lineHeight: 1.5,
+                  fontFamily: 'inherit',
                 }}
               >
                 {mode === 'otp'
                   ? `Masukkan 6 digit kode verifikasi yang dikirim ke ${otpEmail || email}`
-                  : mode === 'signin'
-                    ? 'Masuk ke akunmu dengan email & kata sandi'
-                    : mode === 'signup'
-                      ? 'Buat akun baru menggunakan email'
-                      : 'Masuk untuk menyimpan ukuran kuku & konsultasimu'}
+                  : mode === 'forgot-password'
+                    ? 'Atur ulang kata sandi akunmu'
+                    : mode === 'signin'
+                      ? 'Masuk ke akunmu dengan email & kata sandi'
+                      : mode === 'signup'
+                        ? 'Buat akun baru menggunakan email'
+                        : 'Masuk untuk menyimpan ukuran kuku & memantau konsultasimu'}
               </p>
             </div>
 
@@ -481,50 +564,37 @@ export default function RoleSwitcherModal() {
             {mode === 'providers' ? (
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
-                  {/* Tombol 1: Continue with Google */}
+                  {/* Tombol 1: Lanjutkan dengan Google */}
                   <button
                     type="button"
                     onClick={handleGoogleLogin}
                     disabled={isSubmitting}
+                    className="btn-secondary w-full rounded-full"
                     style={{
-                      height: '54px',
-                      borderRadius: '16px',
+                      height: '50px',
                       backgroundColor: '#FFFFFF',
-                      color: '#141413',
                       fontWeight: 600,
-                      fontSize: '15px',
-                      border: '1.5px solid #E5E5E5',
-                      cursor: isSubmitting ? 'wait' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      fontSize: '14.5px',
+                      letterSpacing: '-0.01em',
+                      fontFamily: 'inherit',
                       position: 'relative',
                       width: '100%',
-                      letterSpacing: '-0.01em',
-                      opacity: isSubmitting ? 0.7 : 1,
-                      transition: 'background-color 0.2s ease, transform 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isSubmitting) {
-                        e.currentTarget.style.backgroundColor = '#F9F9F9';
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = '#FFFFFF';
-                      e.currentTarget.style.transform = 'translateY(0)';
                     }}
                   >
                     <span
                       style={{
                         position: 'absolute',
-                        left: '20px',
-                        display: 'flex',
+                        left: '16px',
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '50%',
+                        backgroundColor: '#FFFFFF',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                         <path
                           fill="#4285F4"
                           d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -543,57 +613,40 @@ export default function RoleSwitcherModal() {
                         />
                       </svg>
                     </span>
-                    <span>{isSubmitting ? 'Menghubungkan...' : 'Continue with Google'}</span>
+                    <span>{isSubmitting ? 'Menghubungkan...' : 'Lanjutkan dengan Google'}</span>
                   </button>
 
-                  {/* Tombol 2: Continue with Email -> Form Daftar / Masuk Email */}
+                  {/* Tombol 2: Lanjutkan dengan Email */}
                   <button
                     type="button"
                     onClick={() => handleOpenEmailMode('signup')}
                     disabled={isSubmitting}
+                    className="btn-primary w-full rounded-full"
                     style={{
-                      height: '54px',
-                      borderRadius: '16px',
-                      backgroundColor: '#141413',
-                      color: '#FFFFFF',
+                      height: '50px',
                       fontWeight: 600,
-                      fontSize: '15px',
-                      border: '1.5px solid #141413',
-                      cursor: isSubmitting ? 'wait' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      fontSize: '14.5px',
+                      letterSpacing: '-0.01em',
+                      fontFamily: 'inherit',
                       position: 'relative',
                       width: '100%',
-                      letterSpacing: '-0.01em',
-                      transition: 'opacity 0.2s ease, transform 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isSubmitting) {
-                        e.currentTarget.style.opacity = '0.9';
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.opacity = '1';
-                      e.currentTarget.style.transform = 'translateY(0)';
                     }}
                   >
                     <span
                       style={{
                         position: 'absolute',
                         left: '20px',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
                       <svg
-                        width="20"
-                        height="20"
+                        width="19"
+                        height="19"
                         viewBox="0 0 24 24"
                         fill="none"
-                        stroke="#FFFFFF"
+                        stroke="currentColor"
                         strokeWidth="1.8"
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -603,11 +656,11 @@ export default function RoleSwitcherModal() {
                         <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                       </svg>
                     </span>
-                    <span>Continue with Email</span>
+                    <span>Lanjutkan dengan Email</span>
                   </button>
                 </div>
 
-                {/* Teks Tengah: Already a member? Log In */}
+                {/* Teks Tengah: Sudah punya akun? Masuk */}
                 <div
                   style={{
                     marginTop: '22px',
@@ -616,7 +669,7 @@ export default function RoleSwitcherModal() {
                     color: '#767676',
                   }}
                 >
-                  <span>Already a member? </span>
+                  <span>Sudah punya akun? </span>
                   <button
                     type="button"
                     onClick={() => handleOpenEmailMode('signin')}
@@ -626,16 +679,128 @@ export default function RoleSwitcherModal() {
                       border: 'none',
                       padding: 0,
                       color: '#F37338',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       fontSize: '14px',
                       cursor: 'pointer',
                       fontFamily: 'inherit',
                     }}
                   >
-                    Log In
+                    Masuk
                   </button>
                 </div>
               </>
+            ) : mode === 'forgot-password' ? (
+              resetSent ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div
+                    role="status"
+                    style={{
+                      padding: '16px',
+                      borderRadius: 16,
+                      backgroundColor: '#F3F0EE',
+                      border: '1px solid rgba(243, 115, 56, 0.4)',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        backgroundColor: 'rgba(243, 115, 56, 0.14)',
+                        color: '#F37338',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        marginTop: 1,
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    </span>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 13.5,
+                        color: '#141413',
+                        lineHeight: 1.55,
+                        fontWeight: 500,
+                      }}
+                    >
+                      Tautan atur ulang kata sandi telah dikirim ke emailmu. Silakan periksa kotak masuk atau folder spam.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEmailMode('signin')}
+                    className="btn-primary w-full rounded-full"
+                    style={{
+                      width: '100%',
+                      height: 50,
+                      fontSize: 14.5,
+                      fontWeight: 600,
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <span>Kembali ke Halaman Masuk</span>
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgotPasswordSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <p
+                    style={{
+                      margin: '0 0 2px 0',
+                      fontSize: 13,
+                      color: '#696969',
+                      lineHeight: 1.55,
+                      textAlign: 'center',
+                    }}
+                  >
+                    Masukkan alamat email yang terdaftar. Kami akan mengirimkan tautan untuk membuat kata sandi baru.
+                  </p>
+
+                  <div>
+                    <label
+                      htmlFor="dinail-auth-reset-email"
+                      style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
+                    >
+                      Email
+                    </label>
+                    <input
+                      id="dinail-auth-reset-email"
+                      type="email"
+                      className="dinail-auth-input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="nama@email.com"
+                      autoComplete="email"
+                      required
+                      style={inputStyle}
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="btn-primary w-full rounded-full"
+                    style={{
+                      marginTop: 4,
+                      width: '100%',
+                      height: 50,
+                      fontSize: 14.5,
+                      fontWeight: 600,
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <span>{isSubmitting ? 'Mengirim...' : 'Kirim Tautan Reset'}</span>
+                  </button>
+                </form>
+              )
             ) : mode === 'otp' ? (
               /* Form Verifikasi 6-Digit OTP (Mendukung Copy-Paste) */
               <form onSubmit={handleOtpSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -705,8 +870,8 @@ export default function RoleSwitcherModal() {
                   style={{
                     marginTop: 2,
                     width: '100%',
-                    height: 48,
-                    fontSize: 14,
+                    height: 50,
+                    fontSize: 14.5,
                     fontWeight: 600,
                     fontFamily: 'inherit',
                     opacity: otpDigits.join('').length !== OTP_LENGTH && !isSubmitting ? 0.65 : 1,
@@ -744,7 +909,7 @@ export default function RoleSwitcherModal() {
               </form>
             ) : (
               /* Form Email & Password (Sign In / Sign Up) */
-              <form onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <form onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: mode === 'signup' ? 12 : 14 }}>
                 {mode === 'signup' && (
                   <div>
                     <label
@@ -756,6 +921,7 @@ export default function RoleSwitcherModal() {
                     <input
                       id="dinail-auth-name"
                       type="text"
+                      className="dinail-auth-input"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Masukkan nama lengkapmu"
@@ -776,6 +942,7 @@ export default function RoleSwitcherModal() {
                   <input
                     id="dinail-auth-email"
                     type="email"
+                    className="dinail-auth-input"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
@@ -785,23 +952,128 @@ export default function RoleSwitcherModal() {
                   />
                 </div>
 
+                {mode === 'signup' && (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="dinail-auth-phone"
+                        style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
+                      >
+                        Nomor WhatsApp
+                      </label>
+                      <input
+                        id="dinail-auth-phone"
+                        type="tel"
+                        inputMode="tel"
+                        className="dinail-auth-input"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value.replace(/[^\d+\-\s]/g, ''))}
+                        placeholder="Contoh: 081234567890"
+                        autoComplete="tel"
+                        required
+                        style={inputStyle}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="dinail-auth-city"
+                        style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
+                      >
+                        Alamat / Kota
+                      </label>
+                      <CityCombobox
+                        id="dinail-auth-city"
+                        value={city}
+                        onChange={setCity}
+                        placeholder="Cari atau pilih kota / wilayah"
+                        disabled={isSubmitting}
+                      />
+                    </div>
+                  </>
+                )}
+
                 <div>
-                  <label
-                    htmlFor="dinail-auth-password"
-                    style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 6,
+                    }}
                   >
-                    Kata Sandi
-                  </label>
-                  <input
-                    id="dinail-auth-password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'signup' ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    required
-                    style={inputStyle}
-                  />
+                    <label
+                      htmlFor="dinail-auth-password"
+                      style={{ fontSize: 12, fontWeight: 600, color: '#141413' }}
+                    >
+                      Kata Sandi
+                    </label>
+                    {mode === 'signin' && (
+                      <button
+                        type="button"
+                        className="dinail-auth-forgot-btn"
+                        onClick={() => handleOpenEmailMode('forgot-password')}
+                        disabled={isSubmitting}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: '12.5px',
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        Lupa kata sandi?
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      id="dinail-auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      className="dinail-auth-input"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      required
+                      style={{ ...inputStyle, paddingRight: 44 }}
+                    />
+                    <button
+                      type="button"
+                      className="dinail-auth-eye-btn"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                      style={{
+                        position: 'absolute',
+                        right: 12,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        padding: 4,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {showPassword ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                          <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -811,8 +1083,8 @@ export default function RoleSwitcherModal() {
                   style={{
                     marginTop: 6,
                     width: '100%',
-                    height: 48,
-                    fontSize: 14,
+                    height: 50,
+                    fontSize: 14.5,
                     fontWeight: 600,
                     fontFamily: 'inherit',
                   }}
@@ -838,7 +1110,7 @@ export default function RoleSwitcherModal() {
                           border: 'none',
                           padding: 0,
                           color: '#F37338',
-                          fontWeight: 700,
+                          fontWeight: 600,
                           fontSize: 13,
                           cursor: 'pointer',
                           fontFamily: 'inherit',
@@ -858,13 +1130,13 @@ export default function RoleSwitcherModal() {
                           border: 'none',
                           padding: 0,
                           color: '#F37338',
-                          fontWeight: 700,
+                          fontWeight: 600,
                           fontSize: 13,
                           cursor: 'pointer',
                           fontFamily: 'inherit',
                         }}
                       >
-                        Log In
+                        Masuk
                       </button>
                     </>
                   )}
@@ -872,17 +1144,25 @@ export default function RoleSwitcherModal() {
               </form>
             )}
 
-            {/* Teks Paling Bawah: Terms and Privacy */}
+            {/* Teks Paling Bawah: Syarat & Ketentuan serta Kebijakan Privasi */}
             <div
               style={{
                 marginTop: '18px',
                 textAlign: 'center',
-                fontSize: '12.5px',
+                fontSize: '12px',
                 color: '#767676',
-                lineHeight: 1.45,
+                lineHeight: 1.5,
               }}
             >
-              By continuing you agree to our Terms and Privacy
+              Dengan melanjutkan, kamu menyetujui{' '}
+              <span style={{ textDecoration: 'underline', textUnderlineOffset: '3px', color: '#141413' }}>
+                Syarat &amp; Ketentuan
+              </span>{' '}
+              serta{' '}
+              <span style={{ textDecoration: 'underline', textUnderlineOffset: '3px', color: '#141413' }}>
+                Kebijakan Privasi
+              </span>{' '}
+              kami.
             </div>
           </motion.div>
         </motion.div>

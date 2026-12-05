@@ -15,6 +15,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   User as FirebaseUser,
@@ -30,6 +31,7 @@ export interface RoleUser {
   email: string;
   photoUrl?: string | null;
   phone?: string | null;
+  city?: string | null;
   id?: string;
   savedSizePreset?: string | null;
   savedMeasurements?: unknown;
@@ -51,6 +53,50 @@ const normalizeDatabaseRole = (rawRole: unknown): Exclude<UserRole, 'guest' | 'u
   if (value === 'admin') return 'admin';
   return 'customer';
 };
+
+const getProfileCacheKey = (identifier?: string | null) => {
+  const clean = (identifier || '').trim().toLowerCase();
+  return clean ? `dinail_user_profile_${clean}` : null;
+};
+
+function saveCachedUserProfile(
+  firebaseUid: string | undefined,
+  user: { name: string; email: string; phone?: string | null; city?: string | null }
+) {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload = JSON.stringify({
+      name: user.name,
+      email: user.email,
+      phone: user.phone ?? '',
+      city: user.city ?? '',
+    });
+    const uidKey = getProfileCacheKey(firebaseUid);
+    const emailKey = getProfileCacheKey(user.email);
+    if (uidKey) localStorage.setItem(uidKey, payload);
+    if (emailKey) localStorage.setItem(emailKey, payload);
+  } catch {
+    // Abaikan error akses storage
+  }
+}
+
+function loadCachedUserProfile(
+  firebaseUid: string | undefined,
+  email?: string | null
+): { name?: string; email?: string; phone?: string; city?: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const uidKey = getProfileCacheKey(firebaseUid);
+    const emailKey = getProfileCacheKey(email);
+    const raw =
+      (uidKey && localStorage.getItem(uidKey)) ||
+      (emailKey && localStorage.getItem(emailKey));
+    if (!raw) return null;
+    return JSON.parse(raw) as { name?: string; email?: string; phone?: string; city?: string };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Bersihkan cache sesi user di localStorage saat tidak ada sesi Firebase aktif.
@@ -75,6 +121,8 @@ function mapFirebaseAuthError(err: unknown): string {
   switch (code) {
     case 'auth/invalid-email':
       return 'Format alamat email tidak valid.';
+    case 'auth/missing-email':
+      return 'Mohon masukkan alamat email terlebih dahulu.';
     case 'auth/user-disabled':
       return 'Akun ini telah dinonaktifkan.';
     case 'auth/user-not-found':
@@ -82,7 +130,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/invalid-credential':
       return 'Email atau kata sandi salah. Silakan periksa kembali.';
     case 'auth/email-already-in-use':
-      return 'Email ini sudah terdaftar. Silakan masuk menggunakan tombol Log In.';
+      return 'Email ini sudah terdaftar. Silakan masuk menggunakan tombol Masuk.';
     case 'auth/weak-password':
       return 'Kata sandi minimal 6 karakter.';
     case 'auth/too-many-requests':
@@ -112,9 +160,17 @@ interface RoleContextType {
   isAuthLoading: boolean;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<EmailAuthFlowResult>;
-  registerWithEmail: (name: string, email: string, password: string) => Promise<EmailAuthFlowResult>;
+  registerWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+    phone?: string,
+    city?: string
+  ) => Promise<EmailAuthFlowResult>;
   verifyEmailOtp: (otp: string) => Promise<void>;
   resendEmailOtp: () => Promise<{ message: string; devOtp?: string }>;
+  updateUserProfile: (updated: { name: string; phone: string; city: string }) => Promise<RoleUser>;
+  sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   isModalOpen: boolean;
   openModal: (options?: string | OpenAuthModalOptions) => void;
@@ -141,18 +197,41 @@ export function RoleProvider({ children }: { children: ReactNode }) {
 
   const pendingRedirectRef = useRef<string | null>(null);
   const onDismissRef = useRef<(() => void) | null>(null);
+  const pendingRegistrationProfileRef = useRef<{
+    email: string;
+    name: string;
+    phone?: string;
+    city?: string;
+  } | null>(null);
 
   // Sync Firebase ID token to Backend Database to obtain authoritative role
   const syncWithBackend = useCallback(async (firebaseUser: FirebaseUser): Promise<RoleUser> => {
     try {
       const idToken = await firebaseUser.getIdToken();
+      const pendingReg = pendingRegistrationProfileRef.current;
+      const isMatchingPendingReg =
+        Boolean(pendingReg) &&
+        Boolean(firebaseUser.email) &&
+        pendingReg!.email.trim().toLowerCase() === firebaseUser.email!.trim().toLowerCase();
+      const cachedProfile = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
+
+      const syncPhone =
+        (isMatchingPendingReg ? pendingReg?.phone : undefined) ||
+        cachedProfile?.phone ||
+        undefined;
+      const syncCity =
+        (isMatchingPendingReg ? pendingReg?.city : undefined) ||
+        cachedProfile?.city ||
+        undefined;
 
       const { data, status } = await apiClient.post(
         '/api/v1/auth/sync',
         {
-          name: firebaseUser.displayName,
+          name: (isMatchingPendingReg ? pendingReg?.name : undefined) || firebaseUser.displayName,
           photoUrl: firebaseUser.photoURL,
           email: firebaseUser.email,
+          ...(syncPhone ? { phone: syncPhone } : {}),
+          ...(syncCity ? { city: syncCity } : {}),
         },
         {
           headers: {
@@ -160,6 +239,10 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           },
         }
       );
+
+      if (isMatchingPendingReg) {
+        pendingRegistrationProfileRef.current = null;
+      }
 
       if (status >= 200 && status < 300 && data.success && data.data) {
         const dbUser = data.data;
@@ -169,12 +252,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           name: dbUser.name || firebaseUser.displayName || 'Customer',
           email: dbUser.email || firebaseUser.email || '',
           photoUrl: dbUser.photoUrl || firebaseUser.photoURL,
-          phone: dbUser.phone,
+          phone: dbUser.phone ?? null,
+          city: dbUser.city ?? null,
           id: dbUser.id,
           savedSizePreset: dbUser.savedSizePreset,
           savedMeasurements: dbUser.savedMeasurements,
         };
         setCurrentUser(mappedUser);
+        saveCachedUserProfile(firebaseUser.uid, mappedUser);
         const uid = dbUser.id
           ? `DNL-USR-${String(dbUser.id).substring(0, 4).toUpperCase()}`
           : generateUserId();
@@ -187,11 +272,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.warn('[RoleContext] Backend sync unavailable, defaulting to customer role:', error);
       // Never elevate role when backend database verification is unavailable
+      const cached = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
       const fallbackUser: RoleUser = {
         role: 'customer',
-        name: firebaseUser.displayName || 'Customer',
-        email: firebaseUser.email || '',
+        name: cached?.name || firebaseUser.displayName || 'Customer',
+        email: firebaseUser.email || cached?.email || '',
         photoUrl: firebaseUser.photoURL,
+        phone: cached?.phone || null,
+        city: cached?.city || null,
       };
       setCurrentUser(fallbackUser);
       const existing = localStorage.getItem('dinail_userId');
@@ -313,15 +401,35 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   );
 
   const registerWithEmail = useCallback(
-    async (name: string, email: string, password: string): Promise<EmailAuthFlowResult> => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+      phone?: string,
+      city?: string
+    ): Promise<EmailAuthFlowResult> => {
       try {
         const cleanEmail = email.trim();
         const cleanName = name.trim();
+        const cleanPhone = (phone || '').trim();
+        const cleanCity = (city || '').trim();
         const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         if (result.user) {
           if (cleanName) {
             await updateProfile(result.user, { displayName: cleanName });
           }
+          pendingRegistrationProfileRef.current = {
+            email: cleanEmail,
+            name: cleanName,
+            phone: cleanPhone || undefined,
+            city: cleanCity || undefined,
+          };
+          saveCachedUserProfile(result.user.uid, {
+            name: cleanName || 'Customer',
+            email: cleanEmail,
+            phone: cleanPhone,
+            city: cleanCity,
+          });
           const idToken = await result.user.getIdToken(true);
           const { data } = await apiClient.post(
             '/api/v1/auth/send-otp',
@@ -417,6 +525,94 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const updateUserProfile = useCallback(
+    async (updated: { name: string; phone: string; city: string }): Promise<RoleUser> => {
+      const user = auth.currentUser;
+      if (!user) {
+        throw new Error('Sesi login tidak ditemukan. Silakan masuk kembali.');
+      }
+
+      const cleanName = updated.name.trim();
+      const cleanPhone = updated.phone.trim();
+      const cleanCity = updated.city.trim();
+
+      if (!cleanName) {
+        throw new Error('Nama lengkap wajib diisi.');
+      }
+
+      try {
+        const idToken = await user.getIdToken();
+        const { data, status } = await apiClient.put(
+          '/api/v1/auth/profile',
+          {
+            name: cleanName,
+            phone: cleanPhone || null,
+            city: cleanCity || null,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          }
+        );
+
+        if (!(status >= 200 && status < 300 && data?.success && data?.data)) {
+          throw new Error(data?.message || 'Gagal memperbarui profil.');
+        }
+
+        try {
+          if (user.displayName !== cleanName) {
+            await updateProfile(user, { displayName: cleanName });
+          }
+        } catch (fbErr) {
+          console.warn('[RoleContext] Failed to update Firebase displayName:', fbErr);
+        }
+
+        const dbUser = data.data;
+        const nextUser: RoleUser = {
+          role: normalizeDatabaseRole(dbUser.role ?? currentUser?.role),
+          name: dbUser.name || cleanName,
+          email: dbUser.email || user.email || currentUser?.email || '',
+          photoUrl: dbUser.photoUrl ?? currentUser?.photoUrl ?? user.photoURL,
+          phone: dbUser.phone ?? null,
+          city: dbUser.city ?? null,
+          id: dbUser.id ?? currentUser?.id,
+          savedSizePreset: dbUser.savedSizePreset ?? currentUser?.savedSizePreset,
+          savedMeasurements: dbUser.savedMeasurements ?? currentUser?.savedMeasurements,
+        };
+
+        setCurrentUser(nextUser);
+        saveCachedUserProfile(user.uid, nextUser);
+        return nextUser;
+      } catch (error: unknown) {
+        const apiMessage =
+          typeof error === 'object' &&
+          error !== null &&
+          'response' in error &&
+          (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+        if (apiMessage) throw new Error(apiMessage);
+        throw new Error(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Gagal memperbarui profil. Silakan coba lagi.'
+        );
+      }
+    },
+    [currentUser]
+  );
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      throw new Error('Mohon masukkan alamat email terlebih dahulu.');
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+    } catch (error: unknown) {
+      throw new Error(mapFirebaseAuthError(error));
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await signOut(auth);
@@ -464,6 +660,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         registerWithEmail,
         verifyEmailOtp,
         resendEmailOtp,
+        updateUserProfile,
+        sendPasswordReset,
         logout,
         isModalOpen,
         openModal,

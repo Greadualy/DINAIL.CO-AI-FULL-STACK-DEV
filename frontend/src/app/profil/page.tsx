@@ -10,6 +10,7 @@ import Footer from '@/components/Footer';
 import Skeleton from '@/components/Skeleton';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { useRole } from '@/context/RoleContext';
+import CityCombobox from '@/components/CityCombobox';
 import { DINAIL_ASSETS } from '@/constants/assets';
 import { auth } from '@/config/firebase';
 import {
@@ -3479,18 +3480,37 @@ interface UserProfile {
 
 const LS_KEY_PROFILE = 'dinail_user_profile';
 
-const loadProfile = (fallbackUser: { name: string; email: string; phone?: string | null } | null): UserProfile => {
+const getUserProfileStorageKey = (identifier?: string | null) => {
+  const clean = (identifier || '').trim().toLowerCase();
+  return clean ? `${LS_KEY_PROFILE}_${clean}` : LS_KEY_PROFILE;
+};
+
+const loadProfile = (
+  fallbackUser: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    city?: string | null;
+    id?: string;
+  } | null
+): UserProfile => {
   const defaultProfile: UserProfile = {
     name: fallbackUser?.name || 'Customer',
     email: fallbackUser?.email || '',
     phone: fallbackUser?.phone || '',
-    city: '',
+    city: fallbackUser?.city || '',
   };
 
   if (typeof window === 'undefined') return defaultProfile;
 
+  // Jika data berasal dari backend DB (memiliki id), prioritaskan nilai DB sebagai sumber kebenaran
+  if (fallbackUser?.id) {
+    return defaultProfile;
+  }
+
   try {
-    const raw = localStorage.getItem(LS_KEY_PROFILE);
+    const key = getUserProfileStorageKey(fallbackUser?.email || fallbackUser?.id);
+    const raw = localStorage.getItem(key) || localStorage.getItem(LS_KEY_PROFILE);
     if (raw) {
       const parsed = JSON.parse(raw) as { name?: string; email?: string; phone?: string; city?: string } | null;
       const hasMismatchEmail =
@@ -3514,22 +3534,27 @@ const loadProfile = (fallbackUser: { name: string; email: string; phone?: string
   return defaultProfile;
 };
 
-const saveProfile = (profile: UserProfile) => {
+const saveProfile = (profile: UserProfile, identifier?: string | null) => {
   try {
-    localStorage.setItem(LS_KEY_PROFILE, JSON.stringify(profile));
+    const key = getUserProfileStorageKey(identifier || profile.email);
+    localStorage.setItem(key, JSON.stringify(profile));
   } catch { }
 };
 
 function EditProfileModal({
   isOpen,
   profile,
+  isSaving = false,
+  saveError = null,
   onClose,
   onSave,
 }: {
   isOpen: boolean;
   profile: UserProfile;
+  isSaving?: boolean;
+  saveError?: string | null;
   onClose: () => void;
-  onSave: (updated: { name: string; phone: string; city: string }) => void;
+  onSave: (updated: { name: string; phone: string; city: string }) => Promise<void> | void;
 }) {
   const [mode, setMode] = useState<'edit' | 'confirm'>('edit');
   const [draftName, setDraftName] = useState(profile.name);
@@ -3550,6 +3575,7 @@ function EditProfileModal({
   };
 
   const handleConfirmSave = () => {
+    if (isSaving) return;
     onSave({
       name: draftName.trim(),
       phone: draftPhone.trim(),
@@ -3558,6 +3584,7 @@ function EditProfileModal({
   };
 
   const handleCancel = () => {
+    if (isSaving) return;
     setMode('edit');
     setNameError('');
     onClose();
@@ -3714,21 +3741,15 @@ function EditProfileModal({
                 <label style={{ fontSize: 12, fontWeight: 600, color: '#141413', display: 'block', marginBottom: 6 }}>
                   Kota / Wilayah
                 </label>
-                <input
-                  type="text"
+                <CityCombobox
                   value={draftCity}
-                  onChange={(e) => setDraftCity(e.target.value)}
+                  onChange={setDraftCity}
                   placeholder="Contoh: Yogyakarta"
-                  style={{
-                    width: '100%',
-                    padding: '11px 14px',
-                    fontSize: 14,
-                    border: '1px solid #EAE6E1',
+                  disabled={isSaving}
+                  inputStyle={{
                     borderRadius: 10,
-                    outline: 'none',
-                    fontFamily: 'inherit',
-                    color: '#141413',
-                    background: '#FFFFFF',
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid #EAE6E1',
                   }}
                 />
               </div>
@@ -3832,9 +3853,28 @@ function EditProfileModal({
               </div>
             </div>
 
+            {saveError && (
+              <div
+                style={{
+                  marginBottom: 16,
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  backgroundColor: '#FFF1F2',
+                  border: '1px solid #FECDD3',
+                  color: '#BE123C',
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  textAlign: 'left',
+                }}
+              >
+                {saveError}
+              </div>
+            )}
+
             <div style={{ display: 'flex', gap: 10 }}>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => setMode('edit')}
                 className="btn-secondary rounded-full"
                 style={{
@@ -3850,6 +3890,7 @@ function EditProfileModal({
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 className="btn-primary rounded-full"
                 onClick={handleConfirmSave}
                 style={{
@@ -3862,7 +3903,7 @@ function EditProfileModal({
                   boxShadow: '0 4px 12px rgba(20, 20, 19, 0.12)',
                 }}
               >
-                <span>Ya, Simpan</span>
+                <span>{isSaving ? 'Menyimpan...' : 'Ya, Simpan'}</span>
               </button>
             </div>
           </div>
@@ -4056,19 +4097,6 @@ function AkunTab({
                     <CopyButton text={userId} />
                   </div>
                 </div>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: '#F37338',
-                    background: '#FFFFFF',
-                    padding: '4px 12px',
-                    borderRadius: 999,
-                    border: '1px solid #FDDCC8',
-                  }}
-                >
-                  MEMBER TERVERIFIKASI
-                </span>
               </div>
             )}
 
@@ -4132,7 +4160,7 @@ type MobileProfileView = 'hub' | ActiveMenu;
 
 function ProfileContent() {
   const router = useRouter();
-  const { currentUser, userId, isAuthLoading, logout, openModal } = useRole();
+  const { currentUser, userId, isAuthLoading, logout, openModal, updateUserProfile } = useRole();
   const dbRole = !isAuthLoading ? currentUser?.role?.toLowerCase() : null;
   const isAdminRole = dbRole === 'admin';
   const isOwnerRole = dbRole === 'owner';
@@ -4183,9 +4211,11 @@ function ProfileContent() {
     name: currentUser?.name || 'Customer',
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
-    city: '',
+    city: currentUser?.city || '',
   });
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [saveProfileError, setSaveProfileError] = useState<string | null>(null);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -4231,7 +4261,8 @@ function ProfileContent() {
         ...prev,
         name: currentUser.name,
         email: currentUser.email || prev.email,
-        phone: currentUser.phone || prev.phone,
+        phone: currentUser.phone ?? prev.phone,
+        city: currentUser.city ?? prev.city,
       }));
     }
   }
@@ -4280,20 +4311,32 @@ function ProfileContent() {
     konsultasi: 'Konsultasi Saya',
   };
 
-  const handleSaveProfile = (updated: { name: string; phone: string; city: string }) => {
-    const newProfile: UserProfile = {
-      ...profile,
-      name: updated.name,
-      phone: updated.phone,
-      city: updated.city,
-    };
-    setProfile(newProfile);
-    saveProfile(newProfile);
-    setIsEditProfileOpen(false);
-    setToastMessage('Profil berhasil diperbarui');
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === 'Profil berhasil diperbarui' ? null : prev));
-    }, 3000);
+  const handleSaveProfile = async (updated: { name: string; phone: string; city: string }) => {
+    if (isSavingProfile) return;
+    setSaveProfileError(null);
+    setIsSavingProfile(true);
+    try {
+      const updatedUser = await updateUserProfile(updated);
+      const newProfile: UserProfile = {
+        name: updatedUser.name,
+        email: updatedUser.email,
+        phone: updatedUser.phone || '',
+        city: updatedUser.city || '',
+      };
+      setProfile(newProfile);
+      saveProfile(newProfile, updatedUser.email || updatedUser.id);
+      setIsEditProfileOpen(false);
+      setToastMessage('Profil berhasil diperbarui');
+      setTimeout(() => {
+        setToastMessage((prev) => (prev === 'Profil berhasil diperbarui' ? null : prev));
+      }, 3000);
+    } catch (err) {
+      setSaveProfileError(
+        err instanceof Error ? err.message : 'Gagal memperbarui profil. Silakan coba lagi.'
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const handleMenuClick = (key: string) => {
@@ -5291,7 +5334,12 @@ function ProfileContent() {
         key={`${isEditProfileOpen}-${profile.name}-${profile.phone}-${profile.city}`}
         isOpen={isEditProfileOpen}
         profile={profile}
-        onClose={() => setIsEditProfileOpen(false)}
+        isSaving={isSavingProfile}
+        saveError={saveProfileError}
+        onClose={() => {
+          setSaveProfileError(null);
+          setIsEditProfileOpen(false);
+        }}
         onSave={handleSaveProfile}
       />
 
