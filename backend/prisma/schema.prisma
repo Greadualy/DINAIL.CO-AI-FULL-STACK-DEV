@@ -30,6 +30,7 @@ model User {
   name              String?
   photoUrl          String?
   phone             String?
+  city              String?
   role              Role           @default(customer)
   savedSizePreset   String?
   savedMeasurements Json?

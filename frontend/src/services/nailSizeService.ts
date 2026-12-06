@@ -68,22 +68,17 @@ export function compressImageToDataUrl(
 
 export function getNailSizeData(userId?: string | null): NailSizeData | null {
   if (typeof window === 'undefined') return null;
-  const candidateKeys = userId
-    ? [getNailSizeStorageKey(userId), LS_KEY_NAIL_SIZE_GLOBAL]
-    : [LS_KEY_NAIL_SIZE_GLOBAL];
-
-  for (const key of candidateKeys) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw) as NailSizeData;
-        if (parsed && parsed.leftHand) {
-          return parsed;
-        }
+  const key = userId ? getNailSizeStorageKey(userId) : LS_KEY_NAIL_SIZE_GLOBAL;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as NailSizeData;
+      if (parsed && parsed.leftHand) {
+        return parsed;
       }
-    } catch {
-      // Ignore corrupt localStorage entry
     }
+  } catch {
+    // Ignore corrupt localStorage entry
   }
   return null;
 }
@@ -91,17 +86,11 @@ export function getNailSizeData(userId?: string | null): NailSizeData | null {
 export function saveNailSizeData(data: NailSizeData, userId?: string | null): void {
   if (typeof window === 'undefined') return;
   const payload = JSON.stringify(data);
+  const key = userId ? getNailSizeStorageKey(userId) : LS_KEY_NAIL_SIZE_GLOBAL;
   try {
-    localStorage.setItem(LS_KEY_NAIL_SIZE_GLOBAL, payload);
+    localStorage.setItem(key, payload);
   } catch (err) {
-    console.warn('[nailSizeService] Gagal menyimpan ke storage global:', err);
-  }
-  if (userId) {
-    try {
-      localStorage.setItem(getNailSizeStorageKey(userId), payload);
-    } catch (err) {
-      console.warn('[nailSizeService] Gagal menyimpan ke storage user:', err);
-    }
+    console.warn('[nailSizeService] Gagal menyimpan ke storage:', err);
   }
 }
 
@@ -193,23 +182,22 @@ export async function analyzeNailPhotos(
       },
       confidenceScore: result.confidenceScore ?? 95,
     };
-  } catch (error) {
-    console.warn('[nailSizeService] Backend AI endpoint unavailable, using local fallback:', error);
+  } catch (error: unknown) {
+    console.warn('[nailSizeService] Backend AI endpoint unavailable:', error);
+    const apiMessage =
+      typeof error === 'object' &&
+      error !== null &&
+      'response' in error &&
+      (error as { response?: { data?: { message?: string; errorMessage?: string } } }).response?.data;
+    const resolvedMessage =
+      (apiMessage && (apiMessage.errorMessage || apiMessage.message)) ||
+      'Layanan AI pengukuran kuku sedang tidak tersedia atau offline. Silakan coba lagi nanti atau isi ukuran secara manual.';
+
+    return {
+      success: false,
+      recommendedPreset: 'Kustom',
+      measurements: { thumb: 0, index: 0, middle: 0, ring: 0, pinky: 0 },
+      errorMessage: resolvedMessage,
+    };
   }
-
-  // Graceful fallback simulation
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-
-  return {
-    success: true,
-    recommendedPreset: 'M',
-    measurements: {
-      thumb: 16,
-      index: 12,
-      middle: 13,
-      ring: 12,
-      pinky: 9,
-    },
-    confidenceScore: 96,
-  };
 }

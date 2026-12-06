@@ -53,6 +53,18 @@ const verifyOtpSchema = Joi.object({
     }),
 });
 
+const forgotPasswordSchema = Joi.object({
+  email: Joi.string()
+    .trim()
+    .email({ tlds: { allow: false } })
+    .required()
+    .messages({
+      'any.required': 'Alamat email wajib diisi.',
+      'string.empty': 'Alamat email wajib diisi.',
+      'string.email': 'Format alamat email tidak valid.',
+    }),
+});
+
 const createConsultationSchema = Joi.object({
   consultationCode: Joi.string().max(64).allow('', null).optional(),
   designName: Joi.string().max(150).allow('', null).optional(),
@@ -121,6 +133,7 @@ module.exports = {
   syncUserSchema,
   saveNailSizeSchema,
   verifyOtpSchema,
+  forgotPasswordSchema,
   createConsultationSchema,
   updateConsultationSchema,
   analyzePhotoSchema,
