@@ -186,7 +186,10 @@ export default function RoleSwitcherModal() {
         setOtpEmail(flowResult.email);
         setOtpDigits(Array(OTP_LENGTH).fill(''));
         setDevOtpHint(flowResult.devOtp || null);
-        setResendCooldown(OTP_RESEND_SECONDS);
+        setResendCooldown(flowResult.otpError ? 0 : OTP_RESEND_SECONDS);
+        if (flowResult.otpError) {
+          setErrorMessage(flowResult.otpError);
+        }
         setMode('otp');
       }
     } catch (err) {

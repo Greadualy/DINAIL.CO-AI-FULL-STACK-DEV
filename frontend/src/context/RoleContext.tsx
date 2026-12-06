@@ -15,7 +15,6 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
-  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   User as FirebaseUser,
@@ -140,10 +139,20 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'Login Google dibatalkan sebelum selesai.';
     case 'auth/network-request-failed':
       return 'Koneksi internet bermasalah. Silakan coba lagi.';
-    default:
-      return err instanceof Error && err.message
-        ? err.message
-        : 'Terjadi kesalahan saat autentikasi. Silakan coba lagi.';
+    default: {
+      const msg = err instanceof Error && err.message ? err.message : '';
+      const axiosCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (axiosCode === 'ERR_NETWORK' || msg === 'Network Error') {
+        return 'Tidak dapat terhubung ke server backend (port 5000). Pastikan server backend sedang berjalan lalu coba lagi.';
+      }
+      if (axiosCode === 'ECONNABORTED' || msg.toLowerCase().includes('timeout')) {
+        return 'Koneksi ke server melebihi batas waktu (timeout). Silakan coba lagi.';
+      }
+      return msg || 'Terjadi kesalahan saat autentikasi. Silakan coba lagi.';
+    }
   }
 }
 
@@ -151,6 +160,7 @@ export interface EmailAuthFlowResult {
   needsOtp: boolean;
   email: string;
   devOtp?: string;
+  otpError?: string;
 }
 
 interface RoleContextType {
@@ -205,7 +215,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   } | null>(null);
 
   // Sync Firebase ID token to Backend Database to obtain authoritative role
-  const syncWithBackend = useCallback(async (firebaseUser: FirebaseUser): Promise<RoleUser> => {
+  const syncWithBackend = useCallback(
+    async (firebaseUser: FirebaseUser, throwOnFailure = false): Promise<RoleUser> => {
     try {
       const idToken = await firebaseUser.getIdToken();
       const pendingReg = pendingRegistrationProfileRef.current;
@@ -270,6 +281,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         throw new Error(data.message || 'Gagal sinkronisasi data dengan backend.');
       }
     } catch (error) {
+      if (throwOnFailure) {
+        throw error;
+      }
       console.warn('[RoleContext] Backend sync unavailable, defaulting to customer role:', error);
       // Never elevate role when backend database verification is unavailable
       const cached = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
@@ -352,7 +366,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
-        const syncedUser = await syncWithBackend(result.user);
+        const syncedUser = await syncWithBackend(result.user, true);
         completeLoginSuccess(syncedUser);
       }
     } catch (error: unknown) {
@@ -383,7 +397,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
               devOtp: data?.devOtp,
             };
           }
-          const syncedUser = await syncWithBackend(result.user);
+          const syncedUser = await syncWithBackend(result.user, true);
           completeLoginSuccess(syncedUser);
         }
         return { needsOtp: false, email: email.trim() };
@@ -431,21 +445,36 @@ export function RoleProvider({ children }: { children: ReactNode }) {
             city: cleanCity,
           });
           const idToken = await result.user.getIdToken(true);
-          const { data } = await apiClient.post(
-            '/api/v1/auth/send-otp',
-            {
-              name: cleanName || undefined,
+          try {
+            const { data } = await apiClient.post(
+              '/api/v1/auth/send-otp',
+              {
+                name: cleanName || undefined,
+                email: cleanEmail,
+              },
+              {
+                headers: { Authorization: `Bearer ${idToken}` },
+              }
+            );
+            return {
+              needsOtp: true,
               email: cleanEmail,
-            },
-            {
-              headers: { Authorization: `Bearer ${idToken}` },
-            }
-          );
-          return {
-            needsOtp: true,
-            email: cleanEmail,
-            devOtp: data?.devOtp,
-          };
+              devOtp: data?.devOtp,
+            };
+          } catch (otpErr: unknown) {
+            const otpApiMessage =
+              typeof otpErr === 'object' &&
+              otpErr !== null &&
+              'response' in otpErr &&
+              (otpErr as { response?: { data?: { message?: string } } }).response?.data?.message;
+            return {
+              needsOtp: true,
+              email: cleanEmail,
+              otpError:
+                otpApiMessage ||
+                `Akun sudah dibuat, tetapi gagal mengirim OTP: ${mapFirebaseAuthError(otpErr)}`,
+            };
+          }
         }
         return { needsOtp: false, email: cleanEmail };
       } catch (error: unknown) {
@@ -478,7 +507,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         );
         await user.reload();
         await user.getIdToken(true);
-        const syncedUser = await syncWithBackend(user);
+        const syncedUser = await syncWithBackend(user, true);
         completeLoginSuccess(syncedUser);
       } catch (error: unknown) {
         const apiMessage =
@@ -607,8 +636,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       throw new Error('Mohon masukkan alamat email terlebih dahulu.');
     }
     try {
-      await sendPasswordResetEmail(auth, cleanEmail);
+      await apiClient.post('/api/v1/auth/forgot-password', { email: cleanEmail });
     } catch (error: unknown) {
+      const apiMessage =
+        typeof error === 'object' &&
+        error !== null &&
+        'response' in error &&
+        (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+      if (apiMessage) throw new Error(apiMessage);
       throw new Error(mapFirebaseAuthError(error));
     }
   }, []);

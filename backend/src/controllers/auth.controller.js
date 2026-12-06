@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const { auth: firebaseAdminAuth } = require('../config/firebase');
-const { sendOtpEmail } = require('../utils/mailer');
+const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
 
 // In-memory OTP store keyed by Firebase UID: { code, email, expiresAt, attempts, lastSentAt }
 const otpStore = new Map();
@@ -271,10 +271,68 @@ const verifyOtp = async (req, res, next) => {
   }
 };
 
+const forgotPassword = async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: 'Alamat email wajib diisi.',
+      });
+    }
+
+    if (!firebaseAdminAuth || typeof firebaseAdminAuth.generatePasswordResetLink !== 'function') {
+      return res.status(503).json({
+        success: false,
+        message: 'Layanan reset kata sandi belum terkonfigurasi di server.',
+      });
+    }
+
+    let resetLink;
+    try {
+      resetLink = await firebaseAdminAuth.generatePasswordResetLink(email);
+    } catch (fbErr) {
+      if (fbErr.code === 'auth/user-not-found') {
+        return res.status(200).json({
+          success: true,
+          message: 'Jika email tersebut terdaftar, tautan atur ulang kata sandi telah dikirim.',
+        });
+      }
+      throw fbErr;
+    }
+
+    let recipientName = 'Customer Dinail';
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { email },
+        select: { name: true },
+      });
+      if (dbUser?.name) recipientName = dbUser.name;
+    } catch {
+      // Fallback gracefully to default recipientName
+    }
+
+    await sendPasswordResetEmail({
+      toEmail: email,
+      recipientName,
+      resetLink,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Tautan atur ulang kata sandi telah dikirim ke email Anda.',
+    });
+  } catch (error) {
+    console.error('[Auth] Error sending password reset email:', error.message);
+    next(error);
+  }
+};
+
 module.exports = {
   syncUser,
   getMe,
   saveNailSize,
   sendOtp,
   verifyOtp,
+  forgotPassword,
 };
