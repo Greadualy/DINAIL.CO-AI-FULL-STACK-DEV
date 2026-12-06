@@ -90,24 +90,11 @@ const analyzePhoto = async (req, res, next) => {
         data: aiResult,
       });
     } catch (aiErr) {
-      console.warn('[AI Service] Python service unreachable, using graceful fallback:', aiErr.message);
-
-      // Graceful fallback for local development without Python running
-      return res.status(200).json({
-        success: true,
-        source: 'mock_fallback',
-        warning: 'Layanan AI offline, menggunakan estimasi fallback.',
-        data: {
-          ok: true,
-          quality: { pass: true, reasons: [] },
-          coin: { found: true, type: String(coin), diameter_mm: 27.1, score: 0.95 },
-          scale_px_per_mm: 9.2,
-          nail: {
-            width_px: nailWidthPx || 120,
-            width_mm: 13.04,
-            suggestion: { size: 'M', needs_admin_check: true },
-          },
-        },
+      console.warn('[AI Service] Python service unreachable:', aiErr.message);
+      return res.status(503).json({
+        success: false,
+        source: 'ai_offline',
+        message: 'Layanan AI pengukuran kuku sedang offline atau tidak dapat dijangkau.',
       });
     }
   } catch (error) {
@@ -163,7 +150,12 @@ const analyzeNails = async (req, res, next) => {
       fingersAiResult = resFingers;
       isLiveAi = true;
     } catch (aiErr) {
-      console.warn('[AI Service] Python AI service offline, using mock estimates:', aiErr.message);
+      console.warn('[AI Service] Python AI service offline:', aiErr.message);
+      return res.status(503).json({
+        success: false,
+        source: 'ai_offline',
+        errorMessage: 'Layanan AI pengukuran kuku sedang offline atau tidak dapat dijangkau. Silakan pastikan server AI menyala atau isi ukuran secara manual.',
+      });
     }
 
     // Check if either photo failed quality gate when using live AI
