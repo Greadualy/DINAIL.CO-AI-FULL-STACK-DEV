@@ -36,6 +36,8 @@ export interface ConsultationNailPhotos {
   thumbUrl?: string;
 }
 
+export type ConsultationOrderStatus = 'menunggu' | 'disetujui' | 'ditolak';
+
 export interface ConsultationOrder {
   consultationId: string;
   userId?: string;
@@ -45,12 +47,12 @@ export interface ConsultationOrder {
   aiConfidenceScore?: number;
   referenceLink?: string;
   submittedAt: string;
-  status: string;
+  status: ConsultationOrderStatus | string;
   serviceType: string;
   designName: string;
   variant: string;
   notes: string;
-  estimasiHarga: string;
+  estimasiHarga?: string;
   photoUrl: string;
   shopeeUrl?: string;
   adminFeedback?: string;

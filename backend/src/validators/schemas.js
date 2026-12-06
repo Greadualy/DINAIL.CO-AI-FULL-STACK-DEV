@@ -1,6 +1,6 @@
 const Joi = require('joi');
 
-const VALID_COIN_VALUES = ['50', '100', '200', '500', '1000', 50, 100, 200, 500, 1000];
+const VALID_COIN_VALUES = ['100', '200', '500', '1000', 100, 200, 500, 1000];
 
 const VALID_CONSULTATION_STATUSES = [
   'PENDING',
@@ -10,17 +10,27 @@ const VALID_CONSULTATION_STATUSES = [
   'COMPLETED',
   'CANCELLED',
   'menunggu',
+  'menunggu_review',
+  'menunggu review',
+  'dalam_antrian',
+  'dalam antrian',
   'antrian',
   'pending',
   'proses',
+  'proses_desain',
+  'proses desain',
   'in_progress',
   'siap_checkout',
+  'siap checkout',
   'disetujui',
+  'acc',
+  'approved',
   'confirmed',
   'selesai',
   'completed',
   'dibatalkan',
   'ditolak',
+  'rejected',
   'cancelled',
 ];
 
@@ -110,7 +120,7 @@ const analyzePhotoSchema = Joi.object({
     'string.empty': 'Foto (image) wajib disertakan dalam format base64 / data URL.',
   }),
   coin: Joi.alternatives().try(Joi.string(), Joi.number()).valid(...VALID_COIN_VALUES).optional().messages({
-    'any.only': 'Jenis koin harus salah satu dari: 50, 100, 200, 500, atau 1000.',
+    'any.only': 'Jenis koin harus salah satu dari: 100, 200, 500, atau 1000.',
   }),
   nailWidthPx: Joi.number().positive().allow(null).optional(),
 });
@@ -125,7 +135,7 @@ const analyzeNailsSchema = Joi.object({
     'string.empty': 'Foto ibu jari (thumb) wajib disertakan.',
   }),
   coin: Joi.alternatives().try(Joi.string(), Joi.number()).valid(...VALID_COIN_VALUES).optional().messages({
-    'any.only': 'Jenis koin harus salah satu dari: 50, 100, 200, 500, atau 1000.',
+    'any.only': 'Jenis koin harus salah satu dari: 100, 200, 500, atau 1000.',
   }),
 });
 

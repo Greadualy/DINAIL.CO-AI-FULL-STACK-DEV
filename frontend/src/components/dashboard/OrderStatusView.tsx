@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import Image from 'next/image';
 import { motion, AnimatePresence } from 'motion/react';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import ReferenceDesignPreview from '@/components/ReferenceDesignPreview';
 import {
   DashboardReveal,
   OrderStatusSkeleton,
@@ -69,17 +69,13 @@ function getStatusBadgeTheme(status: AdminOrderStatus): {
   border: string;
 } {
   switch (status) {
-    case 'siap_checkout':
+    case 'disetujui':
       return { bg: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' };
-    case 'proses':
-      return { bg: '#FFF5EF', color: '#F37338', border: '1px solid #FDDCC8' };
-    case 'selesai':
-      return { bg: '#F4F4F5', color: '#141413', border: '1px solid #D4D4D8' };
-    case 'dibatalkan':
+    case 'ditolak':
       return { bg: '#FFF1F2', color: '#E11D48', border: '1px solid #FECDD3' };
     case 'menunggu':
     default:
-      return { bg: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' };
+      return { bg: '#FFF5EF', color: '#F37338', border: '1px solid #FDDCC8' };
   }
 }
 
@@ -101,10 +97,8 @@ export default function OrderStatusView({
     const counts: Record<'Semua' | AdminOrderStatus, number> = {
       Semua: sortedOrders.length,
       menunggu: 0,
-      proses: 0,
-      siap_checkout: 0,
-      selesai: 0,
-      dibatalkan: 0,
+      disetujui: 0,
+      ditolak: 0,
     };
     sortedOrders.forEach((o) => {
       const s = normalizeOrderStatus(o.status);
@@ -927,7 +921,6 @@ function ReferenceDetailModal({
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AdminOrderStatus>(() => normalizeOrderStatus(order.status));
   const [feedback, setFeedback] = useState(order.adminFeedback || '');
-  const [estimasiHarga, setEstimasiHarga] = useState(order.estimasiHarga || 'Rp 145.000');
   const [shopeeUrl, setShopeeUrl] = useState(order.shopeeUrl || '');
   const [feedbackError, setFeedbackError] = useState('');
   const [zoomPhoto, setZoomPhoto] = useState<{ url: string; label: string } | null>(null);
@@ -940,7 +933,7 @@ function ReferenceDetailModal({
   };
 
   const handleRequestSave = () => {
-    if (selectedStatus === 'dibatalkan' && !feedback.trim()) {
+    if (selectedStatus === 'ditolak' && !feedback.trim()) {
       setFeedbackError('Feedback / alasan penolakan wajib diisi untuk menginformasikan kepada customer.');
       return;
     }
@@ -955,7 +948,7 @@ function ReferenceDetailModal({
       await onSaveStatus(
         selectedStatus,
         feedback.trim() || undefined,
-        estimasiHarga.trim(),
+        order.estimasiHarga,
         shopeeUrl.trim() || undefined
       );
       setIsConfirmOpen(false);
@@ -965,18 +958,18 @@ function ReferenceDetailModal({
   };
 
   const statusConfirmMeta =
-    selectedStatus === 'dibatalkan'
+    selectedStatus === 'ditolak'
       ? {
           title: 'Tolak Orderan Ini?',
           description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan ditandai Ditolak dan feedback penolakan akan dikirimkan ke halaman profil customer.`,
           confirmText: 'Ya, Tolak Orderan',
           variant: 'danger' as const,
         }
-      : selectedStatus === 'siap_checkout'
+      : selectedStatus === 'disetujui'
       ? {
-          title: 'Aktifkan Siap Checkout?',
-          description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan ditandai Siap Checkout dengan estimasi ${estimasiHarga.trim() || 'Rp 145.000'} agar customer dapat melanjutkan pembayaran.`,
-          confirmText: 'Ya, Siap Checkout',
+          title: 'Setujui Orderan Ini?',
+          description: `Orderan ${order.consultationId} (${order.customerName || 'Customer'}) akan ditandai Disetujui agar customer dapat melanjutkan checkout.`,
+          confirmText: 'Ya, Setujui',
           variant: 'primary' as const,
         }
       : {
@@ -1104,33 +1097,16 @@ function ReferenceDetailModal({
             <h4 style={{ fontSize: 13, fontWeight: 700, color: '#141413', marginBottom: 10 }}>
               Foto Referensi Desain
             </h4>
-            <div
-              style={{
-                width: '100%',
-                height: 220,
-                borderRadius: 12,
-                overflow: 'hidden',
-                position: 'relative',
-                border: '1px solid #ECE6E0',
-                backgroundColor: '#F8F5F2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 14,
-              }}
-            >
-              {order.photoUrl ? (
-                <Image
-                  src={order.photoUrl}
-                  alt="Referensi Desain Customer"
-                  fill
-                  sizes="(max-width: 768px) 92vw, 520px"
-                  unoptimized={order.photoUrl.startsWith('data:')}
-                  style={{ objectFit: 'contain' }}
-                />
-              ) : (
-                <span style={{ fontSize: 12, color: '#71717A' }}>Tidak ada foto referensi</span>
-              )}
+            <div style={{ marginBottom: 14 }}>
+              <ReferenceDesignPreview
+                key={order.consultationId}
+                photoUrl={order.photoUrl}
+                referenceLink={order.referenceLink}
+                designName={order.designName}
+                variant="detail"
+                showAutoPreviewCaption={true}
+                onZoom={(url, label) => setZoomPhoto({ url, label })}
+              />
             </div>
 
             {/* Link Referensi Desain */}
@@ -1147,13 +1123,30 @@ function ReferenceDetailModal({
                     borderRadius: 8,
                     fontSize: 12,
                     wordBreak: 'break-all',
+                    overflowWrap: 'anywhere',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 8,
                   }}
                 >
-                  <span style={{ color: '#141413', fontWeight: 500 }}>{order.referenceLink}</span>
+                  <a
+                    href={order.referenceLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      color: '#141413',
+                      fontWeight: 500,
+                      textDecoration: 'underline',
+                      textUnderlineOffset: 2,
+                      flex: 1,
+                      minWidth: 0,
+                      wordBreak: 'break-all',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {order.referenceLink}
+                  </a>
                   <CopyPill text={order.referenceLink} />
                 </div>
               ) : (
@@ -1204,30 +1197,6 @@ function ReferenceDetailModal({
               <p style={{ fontSize: 13, color: '#141413', margin: '4px 0 0', lineHeight: 1.5 }}>
                 {order.notes ? `“${order.notes}”` : '(Tidak ada catatan khusus)'}
               </p>
-            </div>
-
-            {/* Estimasi Harga */}
-            <div>
-              <label style={{ fontSize: 11, fontWeight: 600, color: '#71717A', display: 'block', marginBottom: 4 }}>
-                Estimasi Harga Desain (Untuk Customer):
-              </label>
-              <input
-                type="text"
-                value={estimasiHarga}
-                onChange={(e) => setEstimasiHarga(e.target.value)}
-                placeholder="Contoh: Rp 145.000"
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  fontSize: 13,
-                  border: '1px solid #ECE6E0',
-                  borderRadius: 8,
-                  background: '#FFFFFF',
-                  color: '#141413',
-                  outline: 'none',
-                  fontFamily: 'inherit',
-                }}
-              />
             </div>
           </div>
         </div>
@@ -1398,9 +1367,9 @@ function ReferenceDetailModal({
             Pilih Status Orderan
           </h4>
 
-          {/* Status Buttons Segment (Selaras 5 Tahap dengan Profil Customer) */}
-          <div className="admin-status-picker-grid grid grid-cols-2 sm:grid-cols-5 gap-2" style={{ marginBottom: 16 }}>
-            {(['menunggu', 'proses', 'siap_checkout', 'selesai', 'dibatalkan'] as const).map((st) => {
+          {/* Status Buttons Segment (Selaras 3 Tahap dengan Profil Customer) */}
+          <div className="admin-status-picker-grid grid grid-cols-1 sm:grid-cols-3 gap-2" style={{ marginBottom: 16 }}>
+            {(['menunggu', 'disetujui', 'ditolak'] as const).map((st) => {
               const isSelected = selectedStatus === st;
               const theme = getStatusBadgeTheme(st);
               return (
@@ -1409,7 +1378,7 @@ function ReferenceDetailModal({
                   type="button"
                   onClick={() => {
                     setSelectedStatus(st);
-                    if (st !== 'dibatalkan') setFeedbackError('');
+                    if (st !== 'ditolak') setFeedbackError('');
                   }}
                   style={{
                     padding: '9px 10px',
@@ -1446,8 +1415,8 @@ function ReferenceDetailModal({
                 <div
                   style={{
                     padding: '16px 18px',
-                    backgroundColor: selectedStatus === 'dibatalkan' ? '#FFF1F2' : '#FAF7F5',
-                    border: selectedStatus === 'dibatalkan' ? '1.5px solid #FECDD3' : '1px solid #ECE6E0',
+                    backgroundColor: selectedStatus === 'ditolak' ? '#FFF1F2' : '#FAF7F5',
+                    border: selectedStatus === 'ditolak' ? '1.5px solid #FECDD3' : '1px solid #ECE6E0',
                     borderRadius: 12,
                     marginBottom: 16,
                   }}
@@ -1456,12 +1425,12 @@ function ReferenceDetailModal({
                     style={{
                       fontSize: 12,
                       fontWeight: 700,
-                      color: selectedStatus === 'dibatalkan' ? '#E11D48' : '#141413',
+                      color: selectedStatus === 'ditolak' ? '#E11D48' : '#141413',
                       display: 'block',
                       marginBottom: 8,
                     }}
                   >
-                    {selectedStatus === 'dibatalkan'
+                    {selectedStatus === 'ditolak'
                       ? 'Feedback / Alasan Penolakan ke Customer * (Wajib Diisi)'
                       : 'Feedback Verifikasi ke Customer (Opsional)'}
                   </label>
@@ -1501,7 +1470,7 @@ function ReferenceDetailModal({
                       if (e.target.value.trim()) setFeedbackError('');
                     }}
                     placeholder={
-                      selectedStatus === 'dibatalkan'
+                      selectedStatus === 'ditolak'
                         ? 'Tuliskan alasan penolakan atau instruksi perbaikan (contoh: Foto kurang jelas / koin tidak terbaca...)'
                         : 'Tuliskan catatan verifikasi ukuran kuku atau instruksi tambahan untuk customer...'
                     }
@@ -1512,7 +1481,7 @@ function ReferenceDetailModal({
                       borderRadius: 8,
                       border: feedbackError
                         ? '1px solid #DC2626'
-                        : selectedStatus === 'dibatalkan'
+                        : selectedStatus === 'ditolak'
                         ? '1px solid #FECDD3'
                         : '1px solid #E5DDD5',
                       backgroundColor: '#FFFFFF',
@@ -1532,8 +1501,8 @@ function ReferenceDetailModal({
             )}
           </AnimatePresence>
 
-          {/* Area Khusus Jika Siap Checkout / Proses / Selesai: Link Shopee */}
-          {(selectedStatus === 'siap_checkout' || selectedStatus === 'proses' || selectedStatus === 'selesai') && (
+          {/* Area Khusus Jika Disetujui: Link Shopee */}
+          {selectedStatus === 'disetujui' && (
             <div style={{ marginBottom: 16 }}>
               <label style={{ fontSize: 11, fontWeight: 600, color: '#71717A', display: 'block', marginBottom: 4 }}>
                 Tautan Checkout Shopee (Opsional):
@@ -1585,7 +1554,7 @@ function ReferenceDetailModal({
               }}
             >
               <span>
-                {selectedStatus === 'dibatalkan'
+                {selectedStatus === 'ditolak'
                   ? 'Kirim Penolakan & Feedback'
                   : 'Simpan Perubahan Status'}
               </span>

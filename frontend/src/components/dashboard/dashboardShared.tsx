@@ -4,34 +4,26 @@ import { useState } from 'react';
 import { auth } from '@/config/firebase';
 import { apiClient, BACKEND_URL } from '@/lib/apiClient';
 import { getNailSizeData } from '@/services/nailSizeService';
-import type { ConsultationNailPhotos } from '@/types';
+import { normalizeConsultationStatus } from '@/services/consultationService';
+import type { ConsultationNailPhotos, ConsultationOrderStatus } from '@/types';
 
 export { BACKEND_URL };
 export const LS_KEY_OFFLINE_SALES = 'dinail_offline_sales';
 export const LS_KEY_OFFLINE_BATCHES = 'dinail_offline_batches';
 
-export type AdminOrderStatus =
-  | 'menunggu'
-  | 'proses'
-  | 'siap_checkout'
-  | 'selesai'
-  | 'dibatalkan';
+export type AdminOrderStatus = ConsultationOrderStatus;
 
 export const ADMIN_STATUS_LABEL: Record<AdminOrderStatus, string> = {
-  menunggu: 'Menunggu Review',
-  proses: 'Proses Desain',
-  siap_checkout: 'Siap Checkout',
-  selesai: 'Selesai',
-  dibatalkan: 'Ditolak',
+  menunggu: 'Dalam Antrian',
+  disetujui: 'Disetujui',
+  ditolak: 'Ditolak',
 };
 
 export const ADMIN_STATUS_TABS: Array<{ key: 'Semua' | AdminOrderStatus; label: string }> = [
   { key: 'Semua', label: 'Semua' },
-  { key: 'menunggu', label: 'Menunggu Review' },
-  { key: 'proses', label: 'Proses Desain' },
-  { key: 'siap_checkout', label: 'Siap Checkout' },
-  { key: 'selesai', label: 'Selesai' },
-  { key: 'dibatalkan', label: 'Ditolak' },
+  { key: 'menunggu', label: 'Dalam Antrian' },
+  { key: 'disetujui', label: 'Disetujui' },
+  { key: 'ditolak', label: 'Ditolak' },
 ];
 
 export interface AdminOrder {
@@ -198,23 +190,7 @@ export function sortOrdersNewestFirst(list: AdminOrder[]): AdminOrder[] {
 }
 
 export function normalizeOrderStatus(status: string): AdminOrderStatus {
-  const s = (status || '').trim().toLowerCase();
-  if (s === 'antrian' || s === 'menunggu' || s === 'menunggu review' || s === 'pending' || s === 'need_rephoto') {
-    return 'menunggu';
-  }
-  if (s === 'proses' || s === 'proses desain' || s === 'in_progress') {
-    return 'proses';
-  }
-  if (s === 'siap_checkout' || s === 'siap checkout' || s === 'disetujui' || s === 'confirmed') {
-    return 'siap_checkout';
-  }
-  if (s === 'selesai' || s === 'completed') {
-    return 'selesai';
-  }
-  if (s === 'ditolak' || s === 'dibatalkan' || s === 'cancelled') {
-    return 'dibatalkan';
-  }
-  return 'menunggu';
+  return normalizeConsultationStatus(status);
 }
 
 export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder {
@@ -265,7 +241,7 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
     variant: c.variant || 'Custom',
     notes: c.customerNotes || '',
     estimasiHarga: c.estimatedPrice || 'Menunggu estimasi',
-    photoUrl: c.photoUrl || '/assets/catalog/sample-1.jpg',
+    photoUrl: c.photoUrl || '',
     shopeeUrl: c.shopeeUrl || undefined,
     adminFeedback: c.adminFeedback || undefined,
     reviewedAt: c.reviewedAt || undefined,

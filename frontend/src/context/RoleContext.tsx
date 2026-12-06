@@ -21,6 +21,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from '@/config/firebase';
 import { apiClient } from '@/lib/apiClient';
+import { clearLegacyGlobalNailStorage } from '@/services/nailSizeService';
 
 export type UserRole = 'guest' | 'user' | 'customer' | 'admin' | 'owner';
 
@@ -106,6 +107,7 @@ function clearAuthCache() {
     localStorage.removeItem('dinail_role');
     localStorage.removeItem('dinail_userId');
     localStorage.removeItem('dinail_user_profile');
+    clearLegacyGlobalNailStorage();
   } catch {
     // Abaikan error akses storage
   }
@@ -217,92 +219,92 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   // Sync Firebase ID token to Backend Database to obtain authoritative role
   const syncWithBackend = useCallback(
     async (firebaseUser: FirebaseUser, throwOnFailure = false): Promise<RoleUser> => {
-    try {
-      const idToken = await firebaseUser.getIdToken();
-      const pendingReg = pendingRegistrationProfileRef.current;
-      const isMatchingPendingReg =
-        Boolean(pendingReg) &&
-        Boolean(firebaseUser.email) &&
-        pendingReg!.email.trim().toLowerCase() === firebaseUser.email!.trim().toLowerCase();
-      const cachedProfile = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        const pendingReg = pendingRegistrationProfileRef.current;
+        const isMatchingPendingReg =
+          Boolean(pendingReg) &&
+          Boolean(firebaseUser.email) &&
+          pendingReg!.email.trim().toLowerCase() === firebaseUser.email!.trim().toLowerCase();
+        const cachedProfile = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
 
-      const syncPhone =
-        (isMatchingPendingReg ? pendingReg?.phone : undefined) ||
-        cachedProfile?.phone ||
-        undefined;
-      const syncCity =
-        (isMatchingPendingReg ? pendingReg?.city : undefined) ||
-        cachedProfile?.city ||
-        undefined;
+        const syncPhone =
+          (isMatchingPendingReg ? pendingReg?.phone : undefined) ||
+          cachedProfile?.phone ||
+          undefined;
+        const syncCity =
+          (isMatchingPendingReg ? pendingReg?.city : undefined) ||
+          cachedProfile?.city ||
+          undefined;
 
-      const { data, status } = await apiClient.post(
-        '/api/v1/auth/sync',
-        {
-          name: (isMatchingPendingReg ? pendingReg?.name : undefined) || firebaseUser.displayName,
-          photoUrl: firebaseUser.photoURL,
-          email: firebaseUser.email,
-          ...(syncPhone ? { phone: syncPhone } : {}),
-          ...(syncCity ? { city: syncCity } : {}),
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${idToken}`,
+        const { data, status } = await apiClient.post(
+          '/api/v1/auth/sync',
+          {
+            name: (isMatchingPendingReg ? pendingReg?.name : undefined) || firebaseUser.displayName,
+            photoUrl: firebaseUser.photoURL,
+            email: firebaseUser.email,
+            ...(syncPhone ? { phone: syncPhone } : {}),
+            ...(syncCity ? { city: syncCity } : {}),
           },
+          {
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          }
+        );
+
+        if (isMatchingPendingReg) {
+          pendingRegistrationProfileRef.current = null;
         }
-      );
 
-      if (isMatchingPendingReg) {
-        pendingRegistrationProfileRef.current = null;
-      }
-
-      if (status >= 200 && status < 300 && data.success && data.data) {
-        const dbUser = data.data;
-        const role = normalizeDatabaseRole(dbUser.role);
-        const mappedUser: RoleUser = {
-          role,
-          name: dbUser.name || firebaseUser.displayName || 'Customer',
-          email: dbUser.email || firebaseUser.email || '',
-          photoUrl: dbUser.photoUrl || firebaseUser.photoURL,
-          phone: dbUser.phone ?? null,
-          city: dbUser.city ?? null,
-          id: dbUser.id,
-          savedSizePreset: dbUser.savedSizePreset,
-          savedMeasurements: dbUser.savedMeasurements,
+        if (status >= 200 && status < 300 && data.success && data.data) {
+          const dbUser = data.data;
+          const role = normalizeDatabaseRole(dbUser.role);
+          const mappedUser: RoleUser = {
+            role,
+            name: dbUser.name || firebaseUser.displayName || 'Customer',
+            email: dbUser.email || firebaseUser.email || '',
+            photoUrl: dbUser.photoUrl || firebaseUser.photoURL,
+            phone: dbUser.phone ?? null,
+            city: dbUser.city ?? null,
+            id: dbUser.id,
+            savedSizePreset: dbUser.savedSizePreset,
+            savedMeasurements: dbUser.savedMeasurements,
+          };
+          setCurrentUser(mappedUser);
+          saveCachedUserProfile(firebaseUser.uid, mappedUser);
+          const uid = dbUser.id
+            ? `DNL-USR-${String(dbUser.id).substring(0, 4).toUpperCase()}`
+            : generateUserId();
+          setUserId(uid);
+          localStorage.setItem('dinail_userId', uid);
+          return mappedUser;
+        } else {
+          throw new Error(data.message || 'Gagal sinkronisasi data dengan backend.');
+        }
+      } catch (error) {
+        if (throwOnFailure) {
+          throw error;
+        }
+        console.warn('[RoleContext] Backend sync unavailable, defaulting to customer role:', error);
+        // Never elevate role when backend database verification is unavailable
+        const cached = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
+        const fallbackUser: RoleUser = {
+          role: 'customer',
+          name: cached?.name || firebaseUser.displayName || 'Customer',
+          email: firebaseUser.email || cached?.email || '',
+          photoUrl: firebaseUser.photoURL,
+          phone: cached?.phone || null,
+          city: cached?.city || null,
         };
-        setCurrentUser(mappedUser);
-        saveCachedUserProfile(firebaseUser.uid, mappedUser);
-        const uid = dbUser.id
-          ? `DNL-USR-${String(dbUser.id).substring(0, 4).toUpperCase()}`
-          : generateUserId();
+        setCurrentUser(fallbackUser);
+        const existing = localStorage.getItem('dinail_userId');
+        const uid = existing || generateUserId();
+        if (!existing) localStorage.setItem('dinail_userId', uid);
         setUserId(uid);
-        localStorage.setItem('dinail_userId', uid);
-        return mappedUser;
-      } else {
-        throw new Error(data.message || 'Gagal sinkronisasi data dengan backend.');
+        return fallbackUser;
       }
-    } catch (error) {
-      if (throwOnFailure) {
-        throw error;
-      }
-      console.warn('[RoleContext] Backend sync unavailable, defaulting to customer role:', error);
-      // Never elevate role when backend database verification is unavailable
-      const cached = loadCachedUserProfile(firebaseUser.uid, firebaseUser.email);
-      const fallbackUser: RoleUser = {
-        role: 'customer',
-        name: cached?.name || firebaseUser.displayName || 'Customer',
-        email: firebaseUser.email || cached?.email || '',
-        photoUrl: firebaseUser.photoURL,
-        phone: cached?.phone || null,
-        city: cached?.city || null,
-      };
-      setCurrentUser(fallbackUser);
-      const existing = localStorage.getItem('dinail_userId');
-      const uid = existing || generateUserId();
-      if (!existing) localStorage.setItem('dinail_userId', uid);
-      setUserId(uid);
-      return fallbackUser;
-    }
-  }, []);
+    }, []);
 
   useEffect(() => {
     let isMounted = true;

@@ -1,10 +1,31 @@
 import { apiClient } from '@/lib/apiClient';
 import type { NailAIAnalysisResult, NailSizeData } from '@/types';
 
-const LS_KEY_NAIL_SIZE_GLOBAL = 'dinail_nail_sizes';
+const LEGACY_GLOBAL_NAIL_SIZE_KEY = 'dinail_nail_sizes';
+const LEGACY_GLOBAL_NAIL_PHOTOS_KEY = 'dinail_nail_photos';
 
-export function getNailSizeStorageKey(userId?: string | null): string {
-  return userId ? `dinail_nail_sizes_${userId}` : LS_KEY_NAIL_SIZE_GLOBAL;
+export function getNailSizeStorageKey(userId?: string | null): string | null {
+  const clean = (userId || '').trim();
+  return clean ? `dinail_nail_sizes_${clean}` : null;
+}
+
+export function getNailPhotosStorageKey(userId?: string | null): string | null {
+  const clean = (userId || '').trim();
+  return clean ? `dinail_nail_photos_${clean}` : null;
+}
+
+/**
+ * Menghapus key penyimpanan global lama (tanpa ID user) agar sisa cache lama
+ * tidak pernah bocor antar akun.
+ */
+export function clearLegacyGlobalNailStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(LEGACY_GLOBAL_NAIL_SIZE_KEY);
+    localStorage.removeItem(LEGACY_GLOBAL_NAIL_PHOTOS_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 /**
@@ -68,7 +89,9 @@ export function compressImageToDataUrl(
 
 export function getNailSizeData(userId?: string | null): NailSizeData | null {
   if (typeof window === 'undefined') return null;
-  const key = userId ? getNailSizeStorageKey(userId) : LS_KEY_NAIL_SIZE_GLOBAL;
+  clearLegacyGlobalNailStorage();
+  const key = getNailSizeStorageKey(userId);
+  if (!key) return null;
   try {
     const raw = localStorage.getItem(key);
     if (raw) {
@@ -85,8 +108,10 @@ export function getNailSizeData(userId?: string | null): NailSizeData | null {
 
 export function saveNailSizeData(data: NailSizeData, userId?: string | null): void {
   if (typeof window === 'undefined') return;
+  clearLegacyGlobalNailStorage();
+  const key = getNailSizeStorageKey(userId);
+  if (!key) return;
   const payload = JSON.stringify(data);
-  const key = userId ? getNailSizeStorageKey(userId) : LS_KEY_NAIL_SIZE_GLOBAL;
   try {
     localStorage.setItem(key, payload);
   } catch (err) {

@@ -74,8 +74,7 @@ interface SizeShare {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function isApproved(status: string): boolean {
-  const s = (status || '').toLowerCase();
-  return ['disetujui', 'siap_checkout', 'proses', 'selesai', 'confirmed', 'in_progress', 'completed'].includes(s);
+  return normalizeOrderStatus(status) === 'disetujui';
 }
 
 const ID_MONTH_MAP: Record<string, number> = {

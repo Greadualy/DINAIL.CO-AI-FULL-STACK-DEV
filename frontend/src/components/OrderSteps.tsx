@@ -107,7 +107,7 @@ const STEPS: OrderStep[] = [
   {
     num: '06',
     title: 'Checkout Aman di Shopee',
-    desc: 'Begitu pengajuanmu disetujui, tautan pemesanan khusus akan aktif untuk melanjutkan pembayaran melalui Shopee.',
+    desc: 'Setelah disetujui, checkout lewat tautan Shopee yang aktif dan cantumkan ID Konsultasimu pada catatan pesanan agar admin langsung mengenali detail desainmu.',
     img: DINAIL_ASSETS.stepImages[6],
     href: '/profil?tab=konsultasi',
     requiresAuth: true,

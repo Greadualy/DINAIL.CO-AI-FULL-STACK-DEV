@@ -11,18 +11,25 @@ import Skeleton from '@/components/Skeleton';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { useRole } from '@/context/RoleContext';
 import CityCombobox from '@/components/CityCombobox';
+import ReferenceDesignPreview from '@/components/ReferenceDesignPreview';
 import { DINAIL_ASSETS } from '@/constants/assets';
 import { auth } from '@/config/firebase';
 import {
   analyzeNailPhotos,
+  clearLegacyGlobalNailStorage,
   compressImageToDataUrl,
   formatNailSizeSummary,
   getNailSizeData,
   saveNailSizeData,
 } from '@/services/nailSizeService';
-import { createConsultation } from '@/services/consultationService';
+import { createConsultation, normalizeConsultationStatus } from '@/services/consultationService';
 import { apiClient } from '@/lib/apiClient';
-import type { ConsultationNailPhotos, NailAIAnalysisResult, NailSizeData } from '@/types';
+import type {
+  ConsultationNailPhotos,
+  ConsultationOrderStatus,
+  NailAIAnalysisResult,
+  NailSizeData,
+} from '@/types';
 
 function IconUser({ size = 18 }: { size?: number }) {
   return (
@@ -113,15 +120,7 @@ function IconSearch({ size = 16 }: { size?: number }) {
   );
 }
 
-export type OrderStatus =
-  | 'menunggu'
-  | 'proses'
-  | 'siap_checkout'
-  | 'selesai'
-  | 'dibatalkan'
-  | 'Antrian'
-  | 'Disetujui'
-  | 'Ditolak';
+export type OrderStatus = ConsultationOrderStatus;
 
 export interface OrderCard {
   consultationId: string;
@@ -137,7 +136,7 @@ export interface OrderCard {
   designName: string;
   variant: string;
   notes: string;
-  estimasiHarga: string;
+  estimasiHarga?: string;
   photoUrl: string;
   shopeeUrl?: string;
   adminFeedback?: string;
@@ -171,35 +170,24 @@ const DEFAULT_NAIL_DATA: NailSizeData = {
   photoUrl: null,
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  menunggu: 'MENUNGGU REVIEW',
-  Antrian: 'MENUNGGU REVIEW',
-  PENDING: 'MENUNGGU REVIEW',
-  pending: 'MENUNGGU REVIEW',
-  proses: 'PROSES DESAIN',
-  IN_PROGRESS: 'PROSES DESAIN',
-  in_progress: 'PROSES DESAIN',
-  siap_checkout: 'SIAP CHECKOUT',
-  Disetujui: 'SIAP CHECKOUT',
-  disetujui: 'SIAP CHECKOUT',
-  CONFIRMED: 'SIAP CHECKOUT',
-  confirmed: 'SIAP CHECKOUT',
-  selesai: 'SELESAI',
-  COMPLETED: 'SELESAI',
-  completed: 'SELESAI',
-  dibatalkan: 'DITOLAK',
-  Ditolak: 'DITOLAK',
-  CANCELLED: 'DITOLAK',
-  cancelled: 'DITOLAK',
+const STATUS_LABEL: Record<OrderStatus, string> = {
+  menunggu: 'DALAM ANTRIAN',
+  disetujui: 'DISETUJUI',
+  ditolak: 'DITOLAK',
+};
+
+const getOrderStatusBadgeColor = (status: string): string => {
+  const normalized = normalizeConsultationStatus(status);
+  if (normalized === 'disetujui') return '#16A34A';
+  if (normalized === 'ditolak') return '#E11D48';
+  return '#F37338';
 };
 
 const TAB_LIST: { key: OrderStatus | 'semua'; label: string }[] = [
   { key: 'semua', label: 'Semua' },
-  { key: 'menunggu', label: 'Menunggu Review' },
-  { key: 'proses', label: 'Proses Desain' },
-  { key: 'siap_checkout', label: 'Siap Checkout' },
-  { key: 'selesai', label: 'Selesai' },
-  { key: 'dibatalkan', label: 'Dibatalkan' },
+  { key: 'menunggu', label: 'Dalam Antrian' },
+  { key: 'disetujui', label: 'Disetujui' },
+  { key: 'ditolak', label: 'Ditolak' },
 ];
 
 // Urutan Menu: Akun Saya -> Ukuran Kuku Saya -> Konsultasi Saya -> Keluar
@@ -256,6 +244,30 @@ function getSavedNailData(userId?: string | null): NailSizeData | null {
     return parsed;
   }
   return null;
+}
+
+function copyConsultationIdToClipboard(consultationId: string) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && consultationId) {
+    navigator.clipboard.writeText(consultationId).catch(() => {});
+  }
+}
+
+function ShopeeCheckoutReminderNote() {
+  return (
+    <p
+      style={{
+        fontSize: 12.5,
+        color: '#696969',
+        lineHeight: 1.5,
+        margin: 0,
+      }}
+    >
+      Penting: Salin &amp; cantumkan{' '}
+      <span style={{ fontWeight: 600, color: '#141413' }}>ID Konsultasi</span> pada kolom{' '}
+      <span style={{ fontWeight: 600, color: '#141413' }}>Catatan Pesanan</span> saat checkout di
+      Shopee agar admin dapat langsung memverifikasi desainmu.
+    </p>
+  );
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -534,26 +546,14 @@ function OrderDetailModal({
         </div>
 
         {/* Content */}
-        <div style={{ display: 'flex', gap: 18, marginBottom: 20, alignItems: 'flex-start' }}>
-          <div
-            style={{
-              width: 110,
-              height: 110,
-              borderRadius: 12,
-              overflow: 'hidden',
-              flexShrink: 0,
-              background: '#F3F0EE',
-            }}
-          >
-            <Image
-              src={order.photoUrl}
-              alt={order.designName}
-              width={110}
-              height={110}
-              unoptimized={order.photoUrl.startsWith('data:')}
-              style={{ objectFit: 'cover', width: '100%', height: '100%' }}
-            />
-          </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 20 }}>
+          <ReferenceDesignPreview
+            key={order.consultationId}
+            photoUrl={order.photoUrl}
+            referenceLink={order.referenceLink}
+            designName={order.designName}
+            variant="detail"
+          />
           <div style={{ flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: 11, fontWeight: 600, color: '#767676', textTransform: 'uppercase' }}>
               {order.serviceType}
@@ -577,17 +577,34 @@ function OrderDetailModal({
               </p>
             )}
             {order.referenceLink && (
-              <p style={{ fontSize: 12, color: '#696969', marginBottom: 4, wordBreak: 'break-all' }}>
-                <strong>Link:</strong>{' '}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12,
+                  color: '#696969',
+                  marginBottom: 4,
+                  minWidth: 0,
+                }}
+              >
+                <span style={{ flexShrink: 0, fontWeight: 600 }}>Link:</span>
                 <a
                   href={order.referenceLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: '#F37338', textDecoration: 'underline' }}
+                  style={{
+                    color: '#F37338',
+                    textDecoration: 'underline',
+                    wordBreak: 'break-all',
+                    overflowWrap: 'anywhere',
+                    minWidth: 0,
+                  }}
                 >
                   {order.referenceLink}
                 </a>
-              </p>
+                <CopyButton text={order.referenceLink} />
+              </div>
             )}
             <div style={{ marginTop: 8 }}>
               <span
@@ -629,8 +646,8 @@ function OrderDetailModal({
         {order.adminFeedback && (
           <div
             style={{
-              background: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '#FFF1F2' : '#F0FDF4',
-              border: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '1px solid #FECDD3' : '1px solid #BBF7D0',
+              background: normalizeConsultationStatus(order.status) === 'ditolak' ? '#FFF1F2' : '#F0FDF4',
+              border: normalizeConsultationStatus(order.status) === 'ditolak' ? '1px solid #FECDD3' : '1px solid #BBF7D0',
               borderRadius: 12,
               padding: '14px 16px',
               marginBottom: 20,
@@ -643,7 +660,7 @@ function OrderDetailModal({
               style={{
                 fontSize: 11,
                 fontWeight: 700,
-                color: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '#E11D48' : '#16A34A',
+                color: normalizeConsultationStatus(order.status) === 'ditolak' ? '#E11D48' : '#16A34A',
                 display: 'block',
                 marginBottom: 4,
                 textTransform: 'uppercase',
@@ -658,25 +675,27 @@ function OrderDetailModal({
           </div>
         )}
 
-        {/* Price & Action */}
+        {/* Action Footer */}
         <div
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
             paddingTop: 16,
             borderTop: '1px solid #EAE6E1',
+            display: 'flex',
+            flexDirection: 'column',
             gap: 12,
           }}
         >
-          <div>
-            <span style={{ fontSize: 11, color: '#696969', display: 'block' }}>Estimasi Biaya:</span>
-            <span style={{ fontSize: 18, fontWeight: 700, color: '#141413' }}>
-              {order.estimasiHarga}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10 }}>
+          {normalizeConsultationStatus(order.status) === 'disetujui' && order.shopeeUrl && (
+            <ShopeeCheckoutReminderNote />
+          )}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
             <button
               className="btn-secondary"
               style={{ padding: '9px 18px', fontSize: 13 }}
@@ -684,11 +703,12 @@ function OrderDetailModal({
             >
               Tutup
             </button>
-            {(order.status === 'siap_checkout' || order.status === 'Disetujui') && order.shopeeUrl && (
+            {normalizeConsultationStatus(order.status) === 'disetujui' && order.shopeeUrl && (
               <a
                 href={order.shopeeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => copyConsultationIdToClipboard(order.consultationId)}
                 className="btn-primary"
                 style={{ padding: '9px 20px', fontSize: 13 }}
               >
@@ -760,12 +780,12 @@ function OrderCardItem({
           style={{
             fontSize: 12,
             fontWeight: 700,
-            color: '#F37338',
+            color: getOrderStatusBadgeColor(order.status),
             letterSpacing: '0.04em',
             textTransform: 'uppercase',
           }}
         >
-          {STATUS_LABEL[order.status]}
+          {STATUS_LABEL[normalizeConsultationStatus(order.status)]}
         </span>
       </div>
 
@@ -786,16 +806,14 @@ function OrderCardItem({
             borderRadius: 10,
             overflow: 'hidden',
             flexShrink: 0,
-            background: '#F3F0EE',
+            background: '#F5F3F0',
           }}
         >
-          <Image
-            src={order.photoUrl}
-            alt={order.designName}
-            width={80}
-            height={80}
-            unoptimized={order.photoUrl.startsWith('data:')}
-            style={{ objectFit: 'cover', width: '100%', height: '100%' }}
+          <ReferenceDesignPreview
+            photoUrl={order.photoUrl}
+            referenceLink={order.referenceLink}
+            designName={order.designName}
+            variant="thumbnail"
           />
         </div>
 
@@ -860,10 +878,10 @@ function OrderCardItem({
                 marginTop: 8,
                 padding: '8px 12px',
                 borderRadius: 8,
-                background: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '#FFF1F2' : '#F0FDF4',
-                border: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '1px solid #FECDD3' : '1px solid #BBF7D0',
+                background: normalizeConsultationStatus(order.status) === 'ditolak' ? '#FFF1F2' : '#F0FDF4',
+                border: normalizeConsultationStatus(order.status) === 'ditolak' ? '1px solid #FECDD3' : '1px solid #BBF7D0',
                 fontSize: 12,
-                color: order.status === 'dibatalkan' || order.status === 'Ditolak' ? '#9F1239' : '#166534',
+                color: normalizeConsultationStatus(order.status) === 'ditolak' ? '#9F1239' : '#166534',
                 lineHeight: 1.4,
               }}
             >
@@ -871,55 +889,51 @@ function OrderCardItem({
             </div>
           )}
         </div>
-
-        <div className="profil-order-price-col" style={{ textAlign: 'right', flexShrink: 0 }}>
-          <p
-            style={{
-              fontSize: 16,
-              fontWeight: 600,
-              color: '#141413',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {order.estimasiHarga}
-          </p>
-          <p style={{ fontSize: 11, color: '#767676', marginTop: 2 }}>
-            Estimasi harga
-          </p>
-        </div>
       </div>
 
       {/* 3. Footer Kartu */}
       <div
         style={{
           display: 'flex',
-          justifyContent: 'flex-end',
-          alignItems: 'center',
+          flexDirection: 'column',
           gap: 10,
           padding: '12px 20px',
           borderTop: '1px solid #EAE6E1',
           background: '#FAFAFA',
         }}
       >
-        <button
-          className="btn-secondary"
-          style={{ padding: '8px 20px', fontSize: 13 }}
-          onClick={() => onOpenDetail(order)}
-        >
-          Lihat Detail
-        </button>
-
-        {(order.status === 'siap_checkout' || order.status === 'Disetujui') && order.shopeeUrl && (
-          <a
-            href={order.shopeeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-primary"
-            style={{ padding: '8px 20px', fontSize: 13 }}
-          >
-            Checkout Shopee
-          </a>
+        {normalizeConsultationStatus(order.status) === 'disetujui' && order.shopeeUrl && (
+          <ShopeeCheckoutReminderNote />
         )}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <button
+            className="btn-secondary"
+            style={{ padding: '8px 20px', fontSize: 13 }}
+            onClick={() => onOpenDetail(order)}
+          >
+            Lihat Detail
+          </button>
+
+          {normalizeConsultationStatus(order.status) === 'disetujui' && order.shopeeUrl && (
+            <a
+              href={order.shopeeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => copyConsultationIdToClipboard(order.consultationId)}
+              className="btn-primary"
+              style={{ padding: '8px 20px', fontSize: 13 }}
+            >
+              Checkout Shopee
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -959,6 +973,20 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
   useEffect(() => {
     let isMounted = true;
     const timer = setTimeout(async () => {
+      // Wajib reset seluruh state ukuran & pratinjau foto sebelum memuat data akun aktif
+      setNailData(DEFAULT_NAIL_DATA);
+      setFourFingersFile(null);
+      setThumbFile(null);
+      setFourFingersPreview(null);
+      setThumbPreview(null);
+      setAiResult(null);
+      setAiStatus('idle');
+      setAiError(null);
+      setSaveSuccess(false);
+      clearLegacyGlobalNailStorage();
+
+      if (!userId) return;
+
       const loaded = loadNailData(userId);
       if (!isMounted) return;
       setNailData(loaded);
@@ -967,9 +995,6 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
       if (loaded.lastAiResult && loaded.lastAiResult.success) {
         setAiResult(loaded.lastAiResult);
         setAiStatus('success');
-      } else {
-        setAiResult(null);
-        setAiStatus('idle');
       }
 
       // Sync dari Supabase jika ada data yang tersimpan di server
@@ -1780,7 +1805,6 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
             <option value="1000">Rp 1000 (24.1 mm)</option>
             <option value="200">Rp 200 (25.0 mm)</option>
             <option value="100">Rp 100 (23.0 mm)</option>
-            <option value="50">Rp 50 (20.0 mm)</option>
           </select>
         </div>
 
@@ -2420,6 +2444,7 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
 
 function KonsultasiTab({
   userId,
+  nailAccountKey,
   userProfileName,
   initialDesign,
   initialStatus = 'semua',
@@ -2427,6 +2452,7 @@ function KonsultasiTab({
   onNavigateToUkuran,
 }: {
   userId?: string | null;
+  nailAccountKey?: string | null;
   userProfileName?: string;
   initialDesign?: string;
   initialStatus?: OrderStatus | 'semua';
@@ -2467,7 +2493,7 @@ function KonsultasiTab({
   useEffect(() => {
     const hydrateTimer = setTimeout(() => {
       setOrders(loadOrders(userId));
-      setSavedNailData(getSavedNailData());
+      setSavedNailData(getSavedNailData(nailAccountKey || userId));
     }, 0);
     const timer = setTimeout(() => {
       setIsLoading(false);
@@ -2476,7 +2502,7 @@ function KonsultasiTab({
       clearTimeout(hydrateTimer);
       clearTimeout(timer);
     };
-  }, [userId]);
+  }, [userId, nailAccountKey]);
 
   useEffect(() => {
     const fetchUserConsultations = async () => {
@@ -2520,19 +2546,7 @@ function KonsultasiTab({
               minute: '2-digit',
             });
 
-            const rawStatus = (item.status || '').toUpperCase();
-            let mappedStatus: OrderStatus = 'menunggu';
-            if (rawStatus === 'CONFIRMED' || rawStatus === 'SIAP_CHECKOUT' || rawStatus === 'DISETUJUI') {
-              mappedStatus = 'siap_checkout';
-            } else if (rawStatus === 'IN_PROGRESS' || rawStatus === 'PROSES') {
-              mappedStatus = 'proses';
-            } else if (rawStatus === 'COMPLETED' || rawStatus === 'SELESAI') {
-              mappedStatus = 'selesai';
-            } else if (rawStatus === 'CANCELLED' || rawStatus === 'DITOLAK' || rawStatus === 'DIBATALKAN') {
-              mappedStatus = 'dibatalkan';
-            } else {
-              mappedStatus = 'menunggu';
-            }
+            const mappedStatus: OrderStatus = normalizeConsultationStatus(item.status);
 
             return {
               consultationId: item.consultationCode || item.id || 'DNL-ORD-UNKNOWN',
@@ -2547,7 +2561,7 @@ function KonsultasiTab({
               variant: item.variant || 'Custom',
               notes: item.customerNotes || '',
               estimasiHarga: item.estimatedPrice || 'Menunggu estimasi',
-              photoUrl: item.photoUrl || DINAIL_ASSETS.catalogPreviews[0],
+              photoUrl: item.photoUrl || '',
               shopeeUrl: item.shopeeUrl || undefined,
               adminFeedback: item.adminFeedback || undefined,
               reviewedAt: item.reviewedAt || undefined,
@@ -2567,16 +2581,8 @@ function KonsultasiTab({
   }, [userId, userProfileName]);
 
   const matchesStatusTab = (orderStatus: string, targetTab: OrderStatus | 'semua') => {
-    const norm = (orderStatus || '').toLowerCase();
-    return (
-      targetTab === 'semua' ||
-      norm === targetTab.toLowerCase() ||
-      (targetTab === 'menunggu' && (norm === 'antrian' || norm === 'menunggu' || norm === 'pending')) ||
-      (targetTab === 'siap_checkout' && (norm === 'disetujui' || norm === 'siap_checkout' || norm === 'confirmed')) ||
-      (targetTab === 'proses' && (norm === 'proses' || norm === 'in_progress')) ||
-      (targetTab === 'selesai' && (norm === 'selesai' || norm === 'completed')) ||
-      (targetTab === 'dibatalkan' && (norm === 'ditolak' || norm === 'dibatalkan' || norm === 'cancelled'))
-    );
+    if (targetTab === 'semua') return true;
+    return normalizeConsultationStatus(orderStatus) === normalizeConsultationStatus(targetTab);
   };
 
   // Filter real-time berdasarkan Tab Status dan Search Bar
@@ -2648,7 +2654,7 @@ function KonsultasiTab({
       variant: 'Custom',
       notes: newNotes.trim(),
       referenceLink: refLink.trim() || undefined,
-      photoUrl: refPhotoUrl || DINAIL_ASSETS.catalogPreviews[0],
+      photoUrl: refPhotoUrl || '',
       estimasiHarga: 'Menunggu estimasi',
       submittedAt: `${dateLabel}, ${timeLabel}`,
       fallbackNailSize: savedNailData,
@@ -3146,12 +3152,7 @@ function KonsultasiTab({
         >
           {TAB_LIST.map((tab) => {
             const count = orders.filter((o) => matchesStatusTab(o.status, tab.key)).length;
-            const baseLabel =
-              tab.key === 'semua'
-                ? 'Semua Status'
-                : tab.key === 'dibatalkan'
-                ? 'Ditolak'
-                : tab.label;
+            const baseLabel = tab.key === 'semua' ? 'Semua Status' : tab.label;
             return (
               <option key={`mobile-status-opt-${tab.key}`} value={tab.key}>
                 {count > 0 ? `${baseLabel} (${count})` : baseLabel}
@@ -4245,14 +4246,16 @@ function ProfileContent() {
     return () => clearTimeout(timer);
   }, [currentUser]);
 
+  const nailAccountKey = currentUser?.id || auth.currentUser?.uid || userId || null;
+
   // Sinkronisasi ringkasan pesanan & ukuran kuku untuk Mobile Profile Hub
   useEffect(() => {
     const timer = setTimeout(() => {
       setMobileOrders(loadOrders(userId));
-      setMobileNailData(getSavedNailData());
+      setMobileNailData(getSavedNailData(nailAccountKey));
     }, 0);
     return () => clearTimeout(timer);
-  }, [userId, mobileView]);
+  }, [userId, nailAccountKey, mobileView]);
 
   if (currentUser !== prevUser) {
     setPrevUser(currentUser);
@@ -4275,14 +4278,13 @@ function ProfileContent() {
   // Hitung badge status konsultasi untuk Grid 4 Ikon di Mobile Hub
   const mobileOrderCounts = mobileOrders.reduce(
     (acc, o) => {
-      const norm = (o.status || '').toLowerCase();
-      if (norm === 'antrian' || norm === 'menunggu' || norm === 'pending') acc.antrian += 1;
-      else if (norm === 'proses' || norm === 'in_progress') acc.disetujui += 1;
-      else if (norm === 'disetujui' || norm === 'siap_checkout' || norm === 'confirmed') acc.checkout += 1;
-      else if (norm === 'selesai' || norm === 'completed') acc.selesai += 1;
+      const norm = normalizeConsultationStatus(o.status);
+      if (norm === 'menunggu') acc.antrian += 1;
+      else if (norm === 'disetujui') acc.disetujui += 1;
+      else if (norm === 'ditolak') acc.ditolak += 1;
       return acc;
     },
-    { antrian: 0, disetujui: 0, checkout: 0, selesai: 0 }
+    { antrian: 0, disetujui: 0, ditolak: 0 }
   );
 
   const handleCopyMobileId = () => {
@@ -4366,7 +4368,7 @@ function ProfileContent() {
     icon: React.ReactNode;
   }[] = [
     {
-      label: 'Antrian',
+      label: 'Dalam Antrian',
       targetStatus: 'menunggu',
       count: mobileOrderCounts.antrian,
       icon: (
@@ -4378,7 +4380,7 @@ function ProfileContent() {
     },
     {
       label: 'Disetujui',
-      targetStatus: 'proses',
+      targetStatus: 'disetujui',
       count: mobileOrderCounts.disetujui,
       icon: (
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#141413" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -4388,25 +4390,27 @@ function ProfileContent() {
       ),
     },
     {
-      label: 'Konsultasi',
-      targetStatus: 'semua',
-      openForm: true,
-      count: mobileOrderCounts.checkout,
+      label: 'Ditolak',
+      targetStatus: 'ditolak',
+      count: mobileOrderCounts.ditolak,
       icon: (
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#141413" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          <line x1="8" y1="9" x2="16" y2="9" />
-          <line x1="8" y1="13" x2="13" y2="13" />
+          <circle cx="12" cy="12" r="9.5" />
+          <line x1="15" y1="9" x2="9" y2="15" />
+          <line x1="9" y1="9" x2="15" y2="15" />
         </svg>
       ),
     },
     {
-      label: 'Selesai',
-      targetStatus: 'selesai',
-      count: mobileOrderCounts.selesai,
+      label: 'Konsultasi',
+      targetStatus: 'semua',
+      openForm: true,
+      count: 0,
       icon: (
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#141413" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <line x1="12" y1="7" x2="12" y2="13" />
+          <line x1="9" y1="10" x2="15" y2="10" />
         </svg>
       ),
     },
@@ -4709,9 +4713,11 @@ function ProfileContent() {
                   </div>
 
                   <div
+                    className="items-start"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                      alignItems: 'start',
                       gap: 8,
                       marginTop: 14,
                       textAlign: 'center',
@@ -4735,15 +4741,17 @@ function ProfileContent() {
                         }}
                       >
                         <div
+                          className="rounded-2xl"
                           style={{
                             position: 'relative',
-                            width: 42,
-                            height: 42,
-                            borderRadius: 12,
-                            backgroundColor: '#FAF7F5',
+                            width: 48,
+                            height: 48,
+                            borderRadius: 16,
+                            backgroundColor: '#F5F3F0',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
+                            flexShrink: 0,
                           }}
                         >
                           {tile.icon}
@@ -5045,11 +5053,14 @@ function ProfileContent() {
                         onOpenEdit={() => setIsEditProfileOpen(true)}
                       />
                     )}
-                    {mobileView === 'ukuran' && <UkuranKukuTab userId={userId} />}
+                    {mobileView === 'ukuran' && (
+                      <UkuranKukuTab key={nailAccountKey || 'guest'} userId={nailAccountKey} />
+                    )}
                     {mobileView === 'konsultasi' && (
                       <KonsultasiTab
                         key={`mobile-kns-${userId || 'guest'}-${profile.name}-${mobileKonsultasiStatus}-${mobileOpenKonsultasiForm}`}
                         userId={userId}
+                        nailAccountKey={nailAccountKey}
                         userProfileName={profile.name}
                         initialDesign={initialDesignParam}
                         initialStatus={mobileKonsultasiStatus}
@@ -5312,12 +5323,13 @@ function ProfileContent() {
                 />
               )}
               {!hasDashboardAccess && activeMenu === 'ukuran' && (
-                <UkuranKukuTab userId={userId} />
+                <UkuranKukuTab key={nailAccountKey || 'guest'} userId={nailAccountKey} />
               )}
               {!hasDashboardAccess && activeMenu === 'konsultasi' && (
                 <KonsultasiTab
                   key={`${userId || 'guest'}-${profile.name}`}
                   userId={userId}
+                  nailAccountKey={nailAccountKey}
                   userProfileName={profile.name}
                   initialDesign={initialDesignParam}
                   onNavigateToUkuran={() => setActiveMenu('ukuran')}

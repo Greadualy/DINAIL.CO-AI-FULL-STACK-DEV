@@ -4,7 +4,7 @@ const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024; // 12 MB
-const ALLOWED_COINS = ['50', '100', '200', '500', '1000'];
+const ALLOWED_COINS = ['100', '200', '500', '1000'];
 
 /**
  * Convert a base64 or data URL to a Buffer and mime type with security validation
