@@ -1,5 +1,10 @@
 import { apiClient } from '@/lib/apiClient';
-import type { NailAIAnalysisResult, NailSizeData } from '@/types';
+import type {
+  NailAIAnalysisResult,
+  NailMeasurementMethod,
+  NailMeasurements,
+  NailSizeData,
+} from '@/types';
 
 const LEGACY_GLOBAL_NAIL_SIZE_KEY = 'dinail_nail_sizes';
 const LEGACY_GLOBAL_NAIL_PHOTOS_KEY = 'dinail_nail_photos';
@@ -117,6 +122,96 @@ export function saveNailSizeData(data: NailSizeData, userId?: string | null): vo
   } catch (err) {
     console.warn('[nailSizeService] Gagal menyimpan ke storage:', err);
   }
+}
+
+function isValidFingerSet(hand?: Partial<NailMeasurements> | null): hand is NailMeasurements {
+  if (!hand) return false;
+  return (
+    typeof hand.thumb === 'number' &&
+    Number.isFinite(hand.thumb) &&
+    hand.thumb > 0 &&
+    typeof hand.index === 'number' &&
+    Number.isFinite(hand.index) &&
+    hand.index > 0 &&
+    typeof hand.middle === 'number' &&
+    Number.isFinite(hand.middle) &&
+    hand.middle > 0 &&
+    typeof hand.ring === 'number' &&
+    Number.isFinite(hand.ring) &&
+    hand.ring > 0 &&
+    typeof hand.pinky === 'number' &&
+    Number.isFinite(hand.pinky) &&
+    hand.pinky > 0
+  );
+}
+
+/**
+ * Mengembalikan true selama kelima jari memiliki angka milimeter valid (> 0),
+ * baik dari input manual/preset maupun dari foto AI (foto koin bersifat opsional).
+ */
+export function hasValidNailMeasurements(data?: NailSizeData | null): boolean {
+  if (!data || !isValidFingerSet(data.leftHand)) return false;
+  if (!data.syncHands && data.rightHand && !isValidFingerSet(data.rightHand)) {
+    return false;
+  }
+  return true;
+}
+
+export function inferMeasurementMethod(data?: NailSizeData | null): NailMeasurementMethod {
+  if (
+    data?.fourFingersPhotoUrl ||
+    data?.thumbPhotoUrl ||
+    data?.photoUrl ||
+    data?.lastAiResult?.success
+  ) {
+    return 'ai_photo';
+  }
+  return 'manual';
+}
+
+export function formatNailFingerDetail(
+  leftHand: NailMeasurements,
+  rightHand?: NailMeasurements,
+  syncHands = true
+): string {
+  const formatHand = (h: NailMeasurements) =>
+    `Jempol: ${h.thumb}mm • Telunjuk: ${h.index}mm • Tengah: ${h.middle}mm • Manis: ${h.ring}mm • Kelingking: ${h.pinky}mm`;
+
+  const leftText = formatHand(leftHand);
+  if (syncHands || !rightHand) return leftText;
+  const rightText = formatHand(rightHand);
+  if (leftText === rightText) return leftText;
+  return `Kiri (${leftText}) | Kanan (${rightText})`;
+}
+
+export function buildNailSizeFromBackend(
+  savedSizePreset?: string | null,
+  savedMeasurements?: unknown
+): NailSizeData | null {
+  if (!savedMeasurements || typeof savedMeasurements !== 'object') return null;
+  const raw = savedMeasurements as {
+    leftHand?: Partial<NailMeasurements>;
+    rightHand?: Partial<NailMeasurements>;
+    updatedAt?: string;
+    confidenceScore?: number;
+  };
+  if (!isValidFingerSet(raw.leftHand)) return null;
+  const rightHand = isValidFingerSet(raw.rightHand) ? raw.rightHand : raw.leftHand;
+  const presetRaw = (savedSizePreset || 'M').trim();
+  const preset =
+    presetRaw === 'XS' || presetRaw === 'S' || presetRaw === 'M' || presetRaw === 'L' || presetRaw === 'Custom'
+      ? presetRaw
+      : 'Custom';
+
+  return {
+    preset,
+    leftHand: raw.leftHand,
+    rightHand,
+    syncHands: JSON.stringify(raw.leftHand) === JSON.stringify(rightHand),
+    photoUrl: null,
+    aiConfidenceScore: raw.confidenceScore,
+    updatedAt: raw.updatedAt,
+  };
 }
 
 export function formatNailSizeSummary(data: NailSizeData): string {

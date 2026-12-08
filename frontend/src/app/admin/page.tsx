@@ -38,6 +38,7 @@ export default function AdminDashboardPage() {
 
   const [activeMenu, setActiveMenu] = useState<AdminMenu>('orderan');
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [hasLoadedInitialOrders, setHasLoadedInitialOrders] = useState(false);
   const [offlineSales, setOfflineSales] = useState<OfflineSaleItem[]>([]);
   const [offlineBatches, setOfflineBatches] = useState<OfflineBatch[]>([]);
 
@@ -86,15 +87,50 @@ export default function AdminDashboardPage() {
     }, 3200);
   }, []);
 
-  const syncConsultationsFromBackend = useCallback(async () => {
+  const syncConsultationsFromBackend = useCallback(async (): Promise<boolean> => {
     const merged = await fetchConsultationsWithAuth();
     if (merged) {
       setOrders(merged);
+      setHasLoadedInitialOrders(true);
+      return true;
     }
+    return false;
   }, []);
 
   useEffect(() => {
     if (isAuthLoading || !canAccessAdmin) return;
+    let isMounted = true;
+    const hydrateTimer = setTimeout(() => {
+      setOfflineSales(loadOfflineSales());
+      setOfflineBatches(loadOfflineBatches());
+    }, 0);
+
+    fetchConsultationsWithAuth()
+      .then((merged) => {
+        if (!isMounted) return;
+        if (merged) {
+          setOrders(merged);
+        } else {
+          setOrders(loadAllConsultations());
+        }
+        setHasLoadedInitialOrders(true);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingOrders(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      clearTimeout(hydrateTimer);
+      if (refreshNoticeTimerRef.current) clearTimeout(refreshNoticeTimerRef.current);
+      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
+    };
+  }, [isAuthLoading, canAccessAdmin]);
+
+  useEffect(() => {
+    if (isAuthLoading || !canAccessAdmin || !hasLoadedInitialOrders) return;
     let isMounted = true;
     fetchConsultationsWithAuth().then((merged) => {
       if (isMounted && merged) {
@@ -104,25 +140,7 @@ export default function AdminDashboardPage() {
     return () => {
       isMounted = false;
     };
-  }, [activeMenu, isAuthLoading, canAccessAdmin]);
-
-  useEffect(() => {
-    if (isAuthLoading || !canAccessAdmin) return;
-    const hydrateTimer = setTimeout(() => {
-      setOrders(loadAllConsultations());
-      setOfflineSales(loadOfflineSales());
-      setOfflineBatches(loadOfflineBatches());
-    }, 0);
-    const timer = setTimeout(() => {
-      setIsLoadingOrders(false);
-    }, 400);
-    return () => {
-      clearTimeout(hydrateTimer);
-      clearTimeout(timer);
-      if (refreshNoticeTimerRef.current) clearTimeout(refreshNoticeTimerRef.current);
-      if (tabSwitchTimerRef.current) clearTimeout(tabSwitchTimerRef.current);
-    };
-  }, [isAuthLoading, canAccessAdmin]);
+  }, [activeMenu, isAuthLoading, canAccessAdmin, hasLoadedInitialOrders]);
 
   const showViewSkeleton = isLoadingOrders || isRefreshing || isTabSwitching;
 
@@ -135,7 +153,6 @@ export default function AdminDashboardPage() {
     setIsRefreshing(true);
     setRefreshNotice('loading');
     const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
-    setOrders(loadAllConsultations());
     setOfflineSales(loadOfflineSales());
     setOfflineBatches(loadOfflineBatches());
     try {
@@ -326,7 +343,7 @@ export default function AdminDashboardPage() {
               <IconClipboard size={17} />
             </span>
             <span style={{ position: 'relative', zIndex: 1, flex: 1 }}>Status Orderan</span>
-            {metrics.antrianCount > 0 && (
+            {hasLoadedInitialOrders && metrics.antrianCount > 0 && (
               <span
                 style={{
                   position: 'relative',
@@ -574,7 +591,7 @@ export default function AdminDashboardPage() {
                     <IconClipboard size={17} />
                   </span>
                   <span style={{ flex: 1 }}>Status Orderan</span>
-                  {metrics.antrianCount > 0 && (
+                  {hasLoadedInitialOrders && metrics.antrianCount > 0 && (
                     <span
                       style={{
                         fontSize: 11,

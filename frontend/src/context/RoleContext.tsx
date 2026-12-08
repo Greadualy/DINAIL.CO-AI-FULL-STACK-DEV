@@ -175,13 +175,11 @@ interface RoleContextType {
   registerWithEmail: (
     name: string,
     email: string,
-    password: string,
-    phone?: string,
-    city?: string
+    password: string
   ) => Promise<EmailAuthFlowResult>;
   verifyEmailOtp: (otp: string) => Promise<void>;
   resendEmailOtp: () => Promise<{ message: string; devOtp?: string }>;
-  updateUserProfile: (updated: { name: string; phone: string; city: string }) => Promise<RoleUser>;
+  updateUserProfile: (updated: { name: string; phone?: string; city?: string }) => Promise<RoleUser>;
   sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   isModalOpen: boolean;
@@ -420,15 +418,11 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     async (
       name: string,
       email: string,
-      password: string,
-      phone?: string,
-      city?: string
+      password: string
     ): Promise<EmailAuthFlowResult> => {
       try {
         const cleanEmail = email.trim();
         const cleanName = name.trim();
-        const cleanPhone = (phone || '').trim();
-        const cleanCity = (city || '').trim();
         const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         if (result.user) {
           if (cleanName) {
@@ -437,14 +431,10 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           pendingRegistrationProfileRef.current = {
             email: cleanEmail,
             name: cleanName,
-            phone: cleanPhone || undefined,
-            city: cleanCity || undefined,
           };
           saveCachedUserProfile(result.user.uid, {
             name: cleanName || 'Customer',
             email: cleanEmail,
-            phone: cleanPhone,
-            city: cleanCity,
           });
           const idToken = await result.user.getIdToken(true);
           try {
@@ -557,29 +547,32 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateUserProfile = useCallback(
-    async (updated: { name: string; phone: string; city: string }): Promise<RoleUser> => {
+    async (updated: { name: string; phone?: string; city?: string }): Promise<RoleUser> => {
       const user = auth.currentUser;
       if (!user) {
         throw new Error('Sesi login tidak ditemukan. Silakan masuk kembali.');
       }
 
       const cleanName = updated.name.trim();
-      const cleanPhone = updated.phone.trim();
-      const cleanCity = updated.city.trim();
-
       if (!cleanName) {
         throw new Error('Nama lengkap wajib diisi.');
       }
 
       try {
         const idToken = await user.getIdToken();
+        const payload: { name: string; phone?: string | null; city?: string | null } = {
+          name: cleanName,
+        };
+        if (updated.phone !== undefined) {
+          payload.phone = updated.phone.trim() || null;
+        }
+        if (updated.city !== undefined) {
+          payload.city = updated.city.trim() || null;
+        }
+
         const { data, status } = await apiClient.put(
           '/api/v1/auth/profile',
-          {
-            name: cleanName,
-            phone: cleanPhone || null,
-            city: cleanCity || null,
-          },
+          payload,
           {
             headers: {
               Authorization: `Bearer ${idToken}`,

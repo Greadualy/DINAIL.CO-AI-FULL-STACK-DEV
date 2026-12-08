@@ -44,6 +44,7 @@ const syncUserSchema = Joi.object({
 
 const saveNailSizeSchema = Joi.object({
   preset: Joi.string().max(30).allow('', null).optional(),
+  measurementMethod: Joi.string().valid('manual', 'ai_photo').allow('', null).optional(),
   measurements: Joi.object().min(1).required().messages({
     'any.required': 'Data ukuran kuku (measurements) wajib disertakan.',
     'object.base': 'Data ukuran kuku (measurements) harus berupa objek JSON yang valid.',
@@ -87,6 +88,16 @@ const createConsultationSchema = Joi.object({
   productId: Joi.string().max(100).allow('', null).optional(),
   isValidPhoto: Joi.boolean().optional(),
   coinDetected: Joi.boolean().optional(),
+  measurementMethod: Joi.string().valid('manual', 'ai_photo').allow('', null).optional(),
+  nailPhotos: Joi.object({
+    fourFingersUrl: Joi.string().allow('', null).optional(),
+    thumbUrl: Joi.string().allow('', null).optional(),
+  }).allow(null).optional(),
+  nailPhoto4Fingers: Joi.string().allow('', null).optional(),
+  nailPhotoThumb: Joi.string().allow('', null).optional(),
+  aiConfidenceScore: Joi.number().min(0).max(100).allow(null).optional(),
+  customerName: Joi.string().max(150).allow('', null).optional(),
+  userId: Joi.string().max(100).allow('', null).optional(),
   aiSuggestedSize: Joi.string().max(50).allow('', null).optional(),
   aiMeasurements: Joi.object().allow(null).optional(),
   confirmedSize: Joi.string().max(50).allow('', null).optional(),

@@ -10,16 +10,19 @@ import Footer from '@/components/Footer';
 import Skeleton from '@/components/Skeleton';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { useRole } from '@/context/RoleContext';
-import CityCombobox from '@/components/CityCombobox';
 import ReferenceDesignPreview from '@/components/ReferenceDesignPreview';
 import { DINAIL_ASSETS } from '@/constants/assets';
 import { auth } from '@/config/firebase';
 import {
   analyzeNailPhotos,
+  buildNailSizeFromBackend,
   clearLegacyGlobalNailStorage,
   compressImageToDataUrl,
+  formatNailFingerDetail,
   formatNailSizeSummary,
   getNailSizeData,
+  hasValidNailMeasurements,
+  inferMeasurementMethod,
   saveNailSizeData,
 } from '@/services/nailSizeService';
 import { createConsultation, normalizeConsultationStatus } from '@/services/consultationService';
@@ -238,12 +241,18 @@ function saveNailData(data: NailSizeData, userId?: string | null) {
   saveNailSizeData(data, userId);
 }
 
-function getSavedNailData(userId?: string | null): NailSizeData | null {
+function getSavedNailData(
+  userId?: string | null,
+  backendUser?: { savedSizePreset?: string | null; savedMeasurements?: unknown } | null
+): NailSizeData | null {
   const parsed = getNailSizeData(userId);
-  if (parsed && (parsed.updatedAt || parsed.photoUrl || parsed.fourFingersPhotoUrl || parsed.thumbPhotoUrl)) {
+  if (parsed && hasValidNailMeasurements(parsed)) {
     return parsed;
   }
-  return null;
+  return buildNailSizeFromBackend(
+    backendUser?.savedSizePreset,
+    backendUser?.savedMeasurements
+  );
 }
 
 function copyConsultationIdToClipboard(consultationId: string) {
@@ -947,7 +956,13 @@ const AI_SCAN_STEPS = [
   'Mengukur lebar ibu jari...',
 ] as const;
 
-function UkuranKukuTab({ userId }: { userId?: string | null }) {
+function UkuranKukuTab({
+  userId,
+  onNailDataSaved,
+}: {
+  userId?: string | null;
+  onNailDataSaved?: (saved: NailSizeData) => void;
+}) {
   const [nailData, setNailData] = useState<NailSizeData>(DEFAULT_NAIL_DATA);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [pendingRemoveSlot, setPendingRemoveSlot] = useState<'fourFingers' | 'thumb' | null>(null);
@@ -969,6 +984,10 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
   const fourFingersInputRef = useRef<HTMLInputElement>(null);
   const thumbInputRef = useRef<HTMLInputElement>(null);
   const scanTimersRef = useRef<number[]>([]);
+  const onNailDataSavedRef = useRef(onNailDataSaved);
+  useEffect(() => {
+    onNailDataSavedRef.current = onNailDataSaved;
+  }, [onNailDataSaved]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1008,18 +1027,19 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
             const dbMeasurements = json.data?.savedMeasurements;
             const dbPreset = json.data?.savedSizePreset;
             if (dbMeasurements && dbMeasurements.leftHand && isMounted) {
-              setNailData((prev) => {
-                const updated: NailSizeData = {
-                  ...prev,
-                  preset: (dbPreset as SizePreset) || prev.preset,
-                  leftHand: dbMeasurements.leftHand,
-                  rightHand: dbMeasurements.rightHand || dbMeasurements.leftHand,
-                  updatedAt: dbMeasurements.updatedAt || prev.updatedAt,
-                  aiConfidenceScore: dbMeasurements.confidenceScore ?? prev.aiConfidenceScore,
-                };
-                saveNailData(updated, userId);
-                return updated;
-              });
+              const updated: NailSizeData = {
+                ...loaded,
+                preset: (dbPreset as SizePreset) || loaded.preset,
+                leftHand: dbMeasurements.leftHand,
+                rightHand: dbMeasurements.rightHand || dbMeasurements.leftHand,
+                updatedAt: dbMeasurements.updatedAt || loaded.updatedAt,
+                aiConfidenceScore: dbMeasurements.confidenceScore ?? loaded.aiConfidenceScore,
+              };
+              setNailData(updated);
+              saveNailData(updated, userId);
+              if (JSON.stringify(updated) !== JSON.stringify(loaded)) {
+                onNailDataSavedRef.current?.(updated);
+              }
             }
           }
         }
@@ -1303,23 +1323,33 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
     };
     saveNailData(finalData, userId);
     setNailData(finalData);
+    onNailDataSaved?.(finalData);
 
     // Sinkronisasi ke Database Supabase jika pengguna sedang login
     try {
       if (auth.currentUser) {
         const idToken = await auth.currentUser.getIdToken();
+        const method = inferMeasurementMethod(finalData);
+        const rawConfidence = aiResult?.confidenceScore ?? finalData.aiConfidenceScore;
+        const measurementsPayload: Record<string, unknown> = {
+          leftHand: finalData.leftHand,
+          rightHand: finalData.rightHand,
+          unit: 'mm',
+          updatedAt: finalData.updatedAt,
+          measurementMethod: method,
+        };
+        if (method === 'ai_photo') {
+          measurementsPayload.coinType = selectedCoin;
+        }
+        if (typeof rawConfidence === 'number' && Number.isFinite(rawConfidence)) {
+          measurementsPayload.confidenceScore = rawConfidence;
+        }
+
         await apiClient.put(
           '/api/v1/auth/nail-size',
           {
             preset: finalData.preset,
-            measurements: {
-              leftHand: finalData.leftHand,
-              rightHand: finalData.rightHand,
-              unit: 'mm',
-              updatedAt: finalData.updatedAt,
-              coinType: selectedCoin,
-              confidenceScore: aiResult?.confidenceScore ?? nailData.aiConfidenceScore,
-            },
+            measurements: measurementsPayload,
           },
           {
             headers: {
@@ -2445,6 +2475,7 @@ function UkuranKukuTab({ userId }: { userId?: string | null }) {
 function KonsultasiTab({
   userId,
   nailAccountKey,
+  externalSavedNailData,
   userProfileName,
   initialDesign,
   initialStatus = 'semua',
@@ -2453,6 +2484,7 @@ function KonsultasiTab({
 }: {
   userId?: string | null;
   nailAccountKey?: string | null;
+  externalSavedNailData?: NailSizeData | null;
   userProfileName?: string;
   initialDesign?: string;
   initialStatus?: OrderStatus | 'semua';
@@ -2482,6 +2514,11 @@ function KonsultasiTab({
 
   // Saved nail size state
   const [savedNailData, setSavedNailData] = useState<NailSizeData | null>(null);
+  const activeSavedNail = hasValidNailMeasurements(externalSavedNailData)
+    ? externalSavedNailData!
+    : hasValidNailMeasurements(savedNailData)
+      ? savedNailData!
+      : null;
 
   // Modals state
   const [submittedOrder, setSubmittedOrder] = useState<OrderCard | null>(null);
@@ -2631,7 +2668,7 @@ function KonsultasiTab({
   };
 
   const handleSubmitNew = () => {
-    if (!customerName.trim() || !savedNailData) return;
+    if (!customerName.trim() || !activeSavedNail) return;
 
     const newId = generateConsultationId();
     const now = new Date();
@@ -2657,7 +2694,7 @@ function KonsultasiTab({
       photoUrl: refPhotoUrl || '',
       estimasiHarga: 'Menunggu estimasi',
       submittedAt: `${dateLabel}, ${timeLabel}`,
-      fallbackNailSize: savedNailData,
+      fallbackNailSize: activeSavedNail,
     });
 
     const newOrder: OrderCard = {
@@ -2673,6 +2710,7 @@ function KonsultasiTab({
     (async () => {
       try {
         const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+        const method = inferMeasurementMethod(activeSavedNail);
         const { data: resJson, status } = await apiClient.post(
           '/api/v1/consultations',
           {
@@ -2683,14 +2721,24 @@ function KonsultasiTab({
             referenceLink: newOrder.referenceLink,
             photoUrl: newOrder.photoUrl,
             nailPhotos: newOrder.nailPhotos,
+            measurementMethod: method,
             aiConfidenceScore: newOrder.aiConfidenceScore,
             customerNotes: newOrder.notes,
             estimatedPrice: newOrder.estimasiHarga,
             customerName: newOrder.customerName,
             userId: newOrder.userId,
-            aiSuggestedSize: savedNailData?.preset || null,
-            aiMeasurements: savedNailData?.leftHand || null,
-            isValidPhoto: Boolean(savedNailData?.fourFingersPhotoUrl || savedNailData?.photoUrl),
+            aiSuggestedSize: activeSavedNail.preset || null,
+            aiMeasurements: {
+              leftHand: activeSavedNail.leftHand,
+              rightHand: activeSavedNail.rightHand,
+              unit: 'mm',
+              measurementMethod: method,
+            },
+            isValidPhoto: Boolean(
+              activeSavedNail.fourFingersPhotoUrl ||
+                activeSavedNail.thumbPhotoUrl ||
+                activeSavedNail.photoUrl
+            ),
             coinDetected: Boolean(newOrder.aiConfidenceScore && newOrder.aiConfidenceScore > 0),
           },
           {
@@ -2824,11 +2872,11 @@ function KonsultasiTab({
               <label style={{ fontSize: 12, fontWeight: 600, color: '#141413', display: 'block', marginBottom: 6 }}>
                 Ukuran Kuku Tersimpan *
               </label>
-              {savedNailData ? (
+              {activeSavedNail ? (
                 <div
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
                     padding: '12px 16px',
                     backgroundColor: '#F3F0EE',
@@ -2838,12 +2886,42 @@ function KonsultasiTab({
                     flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13, color: '#141413', fontWeight: 600 }}>
-                      Ukuran aktif:
-                    </span>
-                    <span style={{ fontSize: 13, color: '#141413' }}>
-                      {formatNailSizeSummary(savedNailData)}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: '#FFFFFF',
+                          backgroundColor: '#141413',
+                          padding: '3px 10px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        Size {activeSavedNail.preset}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#696969',
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #E2DFDA',
+                          padding: '2px 9px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        {inferMeasurementMethod(activeSavedNail) === 'ai_photo'
+                          ? 'Foto AI'
+                          : 'Input Manual'}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: 12.5, color: '#141413', lineHeight: 1.5 }}>
+                      {formatNailFingerDetail(
+                        activeSavedNail.leftHand,
+                        activeSavedNail.rightHand,
+                        activeSavedNail.syncHands
+                      )}
                     </span>
                   </div>
                   {onNavigateToUkuran && (
@@ -2851,15 +2929,16 @@ function KonsultasiTab({
                       type="button"
                       onClick={onNavigateToUkuran}
                       style={{
-                        background: 'none',
-                        border: 'none',
+                        background: '#FFFFFF',
+                        border: '1px solid #E2DFDA',
+                        borderRadius: 999,
                         fontSize: 12,
                         fontWeight: 600,
-                        color: '#F37338',
+                        color: '#141413',
                         cursor: 'pointer',
-                        padding: 0,
+                        padding: '6px 14px',
                         fontFamily: 'inherit',
-                        textDecoration: 'underline',
+                        flexShrink: 0,
                       }}
                     >
                       Ubah Ukuran
@@ -3081,15 +3160,15 @@ function KonsultasiTab({
                 style={{
                   padding: '9px 24px',
                   fontSize: 13,
-                  opacity: (!savedNailData || !customerName.trim()) ? 0.5 : 1,
-                  cursor: (!savedNailData || !customerName.trim()) ? 'not-allowed' : 'pointer',
+                  opacity: (!activeSavedNail || !customerName.trim()) ? 0.5 : 1,
+                  cursor: (!activeSavedNail || !customerName.trim()) ? 'not-allowed' : 'pointer',
                 }}
                 onClick={() => {
-                  if (savedNailData && customerName.trim()) {
+                  if (activeSavedNail && customerName.trim()) {
                     setIsConfirmSubmitOpen(true);
                   }
                 }}
-                disabled={!savedNailData || !customerName.trim()}
+                disabled={!activeSavedNail || !customerName.trim()}
               >
                 Kirim Pengajuan Konsultasi
               </button>
@@ -3116,7 +3195,7 @@ function KonsultasiTab({
       <ConfirmModal
         isOpen={isConfirmSubmitOpen}
         title="Kirim Pengajuan Konsultasi?"
-        description={`Pengajuan desain atas nama ${customerName.trim() || 'Customer'}${savedNailData ? ` dengan ukuran ${formatNailSizeSummary(savedNailData)}` : ''} akan langsung dikirim ke tim nail artist dinail.co untuk ditinjau.`}
+        description={`Pengajuan desain atas nama ${customerName.trim() || 'Customer'}${activeSavedNail ? ` dengan ukuran ${formatNailSizeSummary(activeSavedNail)}` : ''} akan langsung dikirim ke tim nail artist dinail.co untuk ditinjau.`}
         confirmText="Ya, Kirim Pengajuan"
         variant="primary"
         onConfirm={handleSubmitNew}
@@ -3475,8 +3554,8 @@ function KonsultasiTab({
 interface UserProfile {
   name: string;
   email: string;
-  phone: string;
-  city: string;
+  phone?: string;
+  city?: string;
 }
 
 const LS_KEY_PROFILE = 'dinail_user_profile';
@@ -3555,12 +3634,10 @@ function EditProfileModal({
   isSaving?: boolean;
   saveError?: string | null;
   onClose: () => void;
-  onSave: (updated: { name: string; phone: string; city: string }) => Promise<void> | void;
+  onSave: (updated: { name: string }) => Promise<void> | void;
 }) {
   const [mode, setMode] = useState<'edit' | 'confirm'>('edit');
   const [draftName, setDraftName] = useState(profile.name);
-  const [draftPhone, setDraftPhone] = useState(profile.phone);
-  const [draftCity, setDraftCity] = useState(profile.city);
   const [nameError, setNameError] = useState('');
 
   if (!isOpen) return null;
@@ -3579,8 +3656,6 @@ function EditProfileModal({
     if (isSaving) return;
     onSave({
       name: draftName.trim(),
-      phone: draftPhone.trim(),
-      city: draftCity.trim(),
     });
   };
 
@@ -3715,46 +3790,6 @@ function EditProfileModal({
                 </span>
               </div>
 
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: '#141413', display: 'block', marginBottom: 6 }}>
-                  Nomor WhatsApp
-                </label>
-                <input
-                  type="tel"
-                  value={draftPhone}
-                  onChange={(e) => setDraftPhone(e.target.value)}
-                  placeholder="Contoh: 0812xxxxxxxx"
-                  style={{
-                    width: '100%',
-                    padding: '11px 14px',
-                    fontSize: 14,
-                    border: '1px solid #EAE6E1',
-                    borderRadius: 10,
-                    outline: 'none',
-                    fontFamily: 'inherit',
-                    color: '#141413',
-                    background: '#FFFFFF',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: '#141413', display: 'block', marginBottom: 6 }}>
-                  Kota / Wilayah
-                </label>
-                <CityCombobox
-                  value={draftCity}
-                  onChange={setDraftCity}
-                  placeholder="Contoh: Yogyakarta"
-                  disabled={isSaving}
-                  inputStyle={{
-                    borderRadius: 10,
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #EAE6E1',
-                  }}
-                />
-              </div>
-
               <div
                 style={{
                   display: 'flex',
@@ -3845,12 +3880,8 @@ function EditProfileModal({
                 <span style={{ fontWeight: 600, color: '#141413' }}>{draftName || '-'}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                <span style={{ color: '#767676' }}>WhatsApp</span>
-                <span style={{ fontWeight: 600, color: '#141413' }}>{draftPhone || '-'}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                <span style={{ color: '#767676' }}>Kota / Wilayah</span>
-                <span style={{ fontWeight: 600, color: '#141413' }}>{draftCity || '-'}</span>
+                <span style={{ color: '#767676' }}>Email Terdaftar</span>
+                <span style={{ fontWeight: 600, color: '#141413' }}>{profile.email || '-'}</span>
               </div>
             </div>
 
@@ -3935,15 +3966,11 @@ function AkunTab({
   const skeletonCards = [
     { labelW: 96, valW: 164 },
     { labelW: 108, valW: 196 },
-    { labelW: 116, valW: 138 },
-    { labelW: 100, valW: 132 },
   ];
 
   const profileFields = [
     { label: 'Nama Lengkap', value: profile.name || 'Belum diatur', isEmail: false },
     { label: 'Email Terdaftar', value: profile.email || 'Belum diatur', isEmail: true },
-    { label: 'Nomor WhatsApp', value: profile.phone || 'Belum diatur', isEmail: false },
-    { label: 'Kota / Wilayah', value: profile.city || 'Belum diatur', isEmail: false },
   ];
 
   return (
@@ -4248,14 +4275,14 @@ function ProfileContent() {
 
   const nailAccountKey = currentUser?.id || auth.currentUser?.uid || userId || null;
 
-  // Sinkronisasi ringkasan pesanan & ukuran kuku untuk Mobile Profile Hub
+  // Sinkronisasi ringkasan pesanan & ukuran kuku untuk Mobile Profile Hub + Single Source of Truth
   useEffect(() => {
     const timer = setTimeout(() => {
       setMobileOrders(loadOrders(userId));
-      setMobileNailData(getSavedNailData(nailAccountKey));
+      setMobileNailData(getSavedNailData(nailAccountKey, currentUser));
     }, 0);
     return () => clearTimeout(timer);
-  }, [userId, nailAccountKey, mobileView]);
+  }, [userId, nailAccountKey, currentUser, mobileView, activeMenu]);
 
   if (currentUser !== prevUser) {
     setPrevUser(currentUser);
@@ -4313,17 +4340,15 @@ function ProfileContent() {
     konsultasi: 'Konsultasi Saya',
   };
 
-  const handleSaveProfile = async (updated: { name: string; phone: string; city: string }) => {
+  const handleSaveProfile = async (updated: { name: string }) => {
     if (isSavingProfile) return;
     setSaveProfileError(null);
     setIsSavingProfile(true);
     try {
-      const updatedUser = await updateUserProfile(updated);
+      const updatedUser = await updateUserProfile({ name: updated.name });
       const newProfile: UserProfile = {
         name: updatedUser.name,
         email: updatedUser.email,
-        phone: updatedUser.phone || '',
-        city: updatedUser.city || '',
       };
       setProfile(newProfile);
       saveProfile(newProfile, updatedUser.email || updatedUser.id);
@@ -5054,13 +5079,18 @@ function ProfileContent() {
                       />
                     )}
                     {mobileView === 'ukuran' && (
-                      <UkuranKukuTab key={nailAccountKey || 'guest'} userId={nailAccountKey} />
+                      <UkuranKukuTab
+                        key={nailAccountKey || 'guest'}
+                        userId={nailAccountKey}
+                        onNailDataSaved={(saved) => setMobileNailData(saved)}
+                      />
                     )}
                     {mobileView === 'konsultasi' && (
                       <KonsultasiTab
                         key={`mobile-kns-${userId || 'guest'}-${profile.name}-${mobileKonsultasiStatus}-${mobileOpenKonsultasiForm}`}
                         userId={userId}
                         nailAccountKey={nailAccountKey}
+                        externalSavedNailData={mobileNailData}
                         userProfileName={profile.name}
                         initialDesign={initialDesignParam}
                         initialStatus={mobileKonsultasiStatus}
@@ -5323,13 +5353,18 @@ function ProfileContent() {
                 />
               )}
               {!hasDashboardAccess && activeMenu === 'ukuran' && (
-                <UkuranKukuTab key={nailAccountKey || 'guest'} userId={nailAccountKey} />
+                <UkuranKukuTab
+                  key={nailAccountKey || 'guest'}
+                  userId={nailAccountKey}
+                  onNailDataSaved={(saved) => setMobileNailData(saved)}
+                />
               )}
               {!hasDashboardAccess && activeMenu === 'konsultasi' && (
                 <KonsultasiTab
                   key={`${userId || 'guest'}-${profile.name}`}
                   userId={userId}
                   nailAccountKey={nailAccountKey}
+                  externalSavedNailData={mobileNailData}
                   userProfileName={profile.name}
                   initialDesign={initialDesignParam}
                   onNavigateToUkuran={() => setActiveMenu('ukuran')}
@@ -5343,7 +5378,7 @@ function ProfileContent() {
 
       {/* Modal Ubah Profil dengan Dialog Konfirmasi */}
       <EditProfileModal
-        key={`${isEditProfileOpen}-${profile.name}-${profile.phone}-${profile.city}`}
+        key={`${isEditProfileOpen}-${profile.name}`}
         isOpen={isEditProfileOpen}
         profile={profile}
         isSaving={isSavingProfile}

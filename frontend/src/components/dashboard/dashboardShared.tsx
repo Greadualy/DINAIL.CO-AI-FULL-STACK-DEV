@@ -3,13 +3,20 @@
 import { useState } from 'react';
 import { auth } from '@/config/firebase';
 import { apiClient, BACKEND_URL } from '@/lib/apiClient';
-import { getNailSizeData } from '@/services/nailSizeService';
+import { formatNailSizeSummary, getNailSizeData } from '@/services/nailSizeService';
 import { normalizeConsultationStatus } from '@/services/consultationService';
-import type { ConsultationNailPhotos, ConsultationOrderStatus } from '@/types';
+import type {
+  ConsultationNailPhotos,
+  ConsultationOrderStatus,
+  NailMeasurementMethod,
+  NailMeasurements,
+} from '@/types';
 
 export { BACKEND_URL };
+export { DashboardReveal, type DashboardRevealProps } from './DashboardMotionSkeleton';
 export const LS_KEY_OFFLINE_SALES = 'dinail_offline_sales';
 export const LS_KEY_OFFLINE_BATCHES = 'dinail_offline_batches';
+const LS_KEY_ADMIN_ORDERS_CACHE = 'dinail_admin_orders_cache';
 
 export type AdminOrderStatus = ConsultationOrderStatus;
 
@@ -31,6 +38,12 @@ export interface AdminOrder {
   userId?: string;
   customerName?: string;
   nailSizeSummary?: string;
+  measurementMethod?: NailMeasurementMethod;
+  nailMeasurements?: {
+    leftHand: NailMeasurements;
+    rightHand?: NailMeasurements;
+    unit?: string;
+  };
   nailPhotos?: ConsultationNailPhotos;
   aiConfidenceScore?: number;
   referenceLink?: string;
@@ -79,8 +92,14 @@ export interface BackendConsultationAdmin {
     name?: string;
     email?: string;
     savedSizePreset?: string;
+    savedMeasurements?: {
+      leftHand?: NailMeasurements;
+      rightHand?: NailMeasurements;
+      unit?: string;
+    } | null;
   };
   confirmedSize?: string;
+  aiSuggestedSize?: string;
   referenceLink?: string;
   createdAt?: string;
   status?: string;
@@ -93,6 +112,10 @@ export interface BackendConsultationAdmin {
   nailPhotos?: ConsultationNailPhotos;
   aiConfidenceScore?: number;
   aiMeasurements?: {
+    leftHand?: NailMeasurements;
+    rightHand?: NailMeasurements;
+    unit?: string;
+    measurementMethod?: NailMeasurementMethod;
     nailPhotos?: ConsultationNailPhotos;
     confidenceScore?: number;
   } | null;
@@ -205,13 +228,6 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
     minute: '2-digit',
   });
 
-  let nailSizeSummary = 'Preset M';
-  if (c.user?.savedSizePreset) {
-    nailSizeSummary = `Preset ${c.user.savedSizePreset}`;
-  } else if (c.confirmedSize) {
-    nailSizeSummary = c.confirmedSize;
-  }
-
   const resolvedUserId = c.userId || c.user?.id;
   const localNailFallback = typeof window !== 'undefined' ? getNailSizeData(resolvedUserId) : null;
   const backendNailPhotos = c.nailPhotos || c.aiMeasurements?.nailPhotos;
@@ -225,11 +241,56 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
         }
       : undefined;
 
+  const rawLeft =
+    c.aiMeasurements?.leftHand ||
+    c.user?.savedMeasurements?.leftHand ||
+    localNailFallback?.leftHand;
+  const rawRight =
+    c.aiMeasurements?.rightHand ||
+    c.user?.savedMeasurements?.rightHand ||
+    localNailFallback?.rightHand ||
+    rawLeft;
+
+  const presetLabel =
+    c.aiSuggestedSize || c.user?.savedSizePreset || c.confirmedSize || localNailFallback?.preset || 'M';
+  const normalizedPreset =
+    presetLabel === 'XS' || presetLabel === 'S' || presetLabel === 'M' || presetLabel === 'L' || presetLabel === 'Custom'
+      ? presetLabel
+      : 'Custom';
+
+  let nailSizeSummary = `Size ${presetLabel}`;
+  if (rawLeft && typeof rawLeft.thumb === 'number') {
+    nailSizeSummary = formatNailSizeSummary({
+      preset: normalizedPreset,
+      leftHand: rawLeft,
+      rightHand: rawRight || rawLeft,
+      syncHands: !rawRight || JSON.stringify(rawLeft) === JSON.stringify(rawRight),
+      photoUrl: null,
+    });
+  } else if (c.confirmedSize) {
+    nailSizeSummary = c.confirmedSize;
+  }
+
+  const hasPhotos = Boolean(nailPhotos?.fourFingersUrl || nailPhotos?.thumbUrl);
+  const measurementMethod: NailMeasurementMethod = hasPhotos
+    ? 'ai_photo'
+    : c.aiMeasurements?.measurementMethod === 'ai_photo'
+      ? 'ai_photo'
+      : 'manual';
+
   return {
     consultationId: c.consultationCode || c.id || 'DNL-ORD-UNKNOWN',
     userId: resolvedUserId,
     customerName: c.user?.name || c.user?.email || 'Customer',
     nailSizeSummary,
+    measurementMethod,
+    nailMeasurements: rawLeft
+      ? {
+          leftHand: rawLeft,
+          rightHand: rawRight || rawLeft,
+          unit: 'mm',
+        }
+      : undefined,
     nailPhotos,
     aiConfidenceScore: c.aiConfidenceScore ?? c.aiMeasurements?.confidenceScore ?? localNailFallback?.aiConfidenceScore,
     referenceLink: c.referenceLink || undefined,
@@ -252,7 +313,21 @@ export function mapBackendConsultation(c: BackendConsultationAdmin): AdminOrder 
 export function loadAllConsultations(): AdminOrder[] {
   if (typeof window === 'undefined') return [];
   const results: AdminOrder[] = [];
+  const seenIds = new Set<string>();
   try {
+    const cachedRaw = localStorage.getItem(LS_KEY_ADMIN_ORDERS_CACHE);
+    if (cachedRaw) {
+      const cachedList = JSON.parse(cachedRaw);
+      if (Array.isArray(cachedList)) {
+        cachedList.forEach((ord) => {
+          if (ord && ord.consultationId && !seenIds.has(ord.consultationId)) {
+            seenIds.add(ord.consultationId);
+            results.push(ord);
+          }
+        });
+      }
+    }
+
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (key && key.startsWith('dinail_consultations_')) {
@@ -261,7 +336,8 @@ export function loadAllConsultations(): AdminOrder[] {
           const list = JSON.parse(raw);
           if (Array.isArray(list)) {
             list.forEach((ord) => {
-              if (ord && ord.consultationId) {
+              if (ord && ord.consultationId && !seenIds.has(ord.consultationId)) {
+                seenIds.add(ord.consultationId);
                 const hasOwnPhotos = Boolean(
                   ord.nailPhotos?.fourFingersUrl || ord.nailPhotos?.thumbUrl
                 );
@@ -404,13 +480,15 @@ export async function fetchConsultationsWithAuth(): Promise<AdminOrder[] | null>
       headers: authHeaders,
     });
     if (json.success && Array.isArray(json.data)) {
-      const backendOrders = json.data.map(mapBackendConsultation);
-      const localOrders = loadAllConsultations();
-      const existingIds = new Set(backendOrders.map((o: AdminOrder) => o.consultationId));
-      return sortOrdersNewestFirst([
-        ...backendOrders,
-        ...localOrders.filter((o) => !existingIds.has(o.consultationId)),
-      ]);
+      const backendOrders = sortOrdersNewestFirst(json.data.map(mapBackendConsultation));
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LS_KEY_ADMIN_ORDERS_CACHE, JSON.stringify(backendOrders));
+        } catch {
+          // Ignore quota error on cache sync
+        }
+      }
+      return backendOrders;
     }
   } catch {
     // Local fallback silently used if backend is temporarily offline

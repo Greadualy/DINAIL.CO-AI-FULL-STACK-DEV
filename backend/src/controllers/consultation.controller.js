@@ -66,6 +66,9 @@ const createConsultation = async (req, res, next) => {
       referenceLink,
       photoUrl,
       nailPhotos,
+      nailPhoto4Fingers,
+      nailPhotoThumb,
+      measurementMethod,
       aiConfidenceScore,
       customerNotes,
       estimatedPrice,
@@ -79,18 +82,27 @@ const createConsultation = async (req, res, next) => {
     } = req.body;
 
     const assignedCode = consultationCode || generateConsultationCode();
+    const rawFourFingers = nailPhotos?.fourFingersUrl || nailPhoto4Fingers || null;
+    const rawThumb = nailPhotos?.thumbUrl || nailPhotoThumb || null;
 
     const [resolvedPhotoUrl, resolvedFourFingersUrl, resolvedThumbUrl] = await Promise.all([
       uploadBase64ImageToSupabase(photoUrl, 'consultations'),
-      uploadBase64ImageToSupabase(nailPhotos?.fourFingersUrl, 'nails'),
-      uploadBase64ImageToSupabase(nailPhotos?.thumbUrl, 'nails'),
+      uploadBase64ImageToSupabase(rawFourFingers, 'nails'),
+      uploadBase64ImageToSupabase(rawThumb, 'nails'),
     ]);
 
     const hasUploadedNailPhotos = Boolean(resolvedFourFingersUrl || resolvedThumbUrl);
+    const resolvedMeasurementMethod = hasUploadedNailPhotos
+      ? 'ai_photo'
+      : measurementMethod === 'ai_photo'
+      ? 'ai_photo'
+      : 'manual';
+
     const enrichedAiMeasurements =
-      aiMeasurements || hasUploadedNailPhotos || aiConfidenceScore !== undefined
+      aiMeasurements || hasUploadedNailPhotos || aiConfidenceScore !== undefined || resolvedMeasurementMethod
         ? {
             ...(aiMeasurements && typeof aiMeasurements === 'object' ? aiMeasurements : {}),
+            measurementMethod: resolvedMeasurementMethod,
             ...(hasUploadedNailPhotos
               ? {
                   nailPhotos: {

@@ -32,17 +32,38 @@ export function WarmSkeleton({ className = '', style }: WarmSkeletonProps) {
 
 export interface DashboardRevealProps {
   children: ReactNode;
+  delay?: number;
   delayMs?: number;
   className?: string;
   style?: CSSProperties;
 }
 
+function getScrollableDashboardRoot(node: HTMLElement): Element | null {
+  const candidate =
+    node.closest('.dashboard-body') || node.closest('.dashboard-main-scroll');
+  if (!candidate) return null;
+  const computed = window.getComputedStyle(candidate);
+  const overflowY = computed.overflowY;
+  if (
+    (overflowY === 'auto' || overflowY === 'scroll') &&
+    candidate.scrollHeight > candidate.clientHeight
+  ) {
+    return candidate;
+  }
+  return null;
+}
+
 export function DashboardReveal({
   children,
+  delay,
   delayMs = 0,
   className = '',
   style,
 }: DashboardRevealProps) {
+  const effectiveDelayMs =
+    typeof delay === 'number' && Number.isFinite(delay)
+      ? Math.max(0, Math.round(delay * 1000))
+      : delayMs;
   const ref = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<'hidden' | 'visible' | 'settled'>(() => {
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -70,22 +91,41 @@ export function DashboardReveal({
     }
 
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    const triggerVisible = () => {
+      setPhase((prev) => (prev === 'settled' ? 'settled' : 'visible'));
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        setPhase('settled');
+      }, 580 + effectiveDelayMs);
+    };
+
+    const scrollRoot = getScrollableDashboardRoot(node);
+
+    // Safety fallback: never leave a card stuck at opacity: 0 on filter/reload
+    const safetyTimer = setTimeout(() => {
+      const rect = node.getBoundingClientRect();
+      const rootTop = scrollRoot ? scrollRoot.getBoundingClientRect().top : 0;
+      const rootBottom = scrollRoot
+        ? scrollRoot.getBoundingClientRect().bottom
+        : window.innerHeight;
+      if (rect.top < rootBottom + 40 && rect.bottom > rootTop - 40) {
+        triggerVisible();
+      }
+    }, Math.max(450, effectiveDelayMs + 250));
 
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (entry && entry.isIntersecting) {
-          setPhase('visible');
+          triggerVisible();
           observer.unobserve(node);
           observer.disconnect();
-          settleTimer = setTimeout(() => {
-            setPhase('settled');
-          }, 540 + delayMs);
         }
       },
       {
+        root: scrollRoot,
         threshold: 0.08,
-        rootMargin: '0px 0px -16px 0px',
+        rootMargin: '0px 0px -30px 0px',
       }
     );
 
@@ -93,23 +133,24 @@ export function DashboardReveal({
 
     return () => {
       observer.disconnect();
+      clearTimeout(safetyTimer);
       if (settleTimer) clearTimeout(settleTimer);
     };
-  }, [delayMs, phase]);
+  }, [effectiveDelayMs, phase]);
 
   const stateClass =
     phase === 'settled'
-      ? 'dashboard-reveal is-visible is-settled opacity-100 translate-y-0'
+      ? 'dashboard-reveal is-visible is-settled opacity-100'
       : phase === 'visible'
       ? 'dashboard-reveal is-visible opacity-100 translate-y-0'
-      : 'dashboard-reveal opacity-0 translate-y-4';
+      : 'dashboard-reveal opacity-0 translate-y-5';
 
   return (
     <div
       ref={ref}
-      className={`${stateClass} transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${className}`.trim()}
+      className={`${stateClass} transition-all duration-[550ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${className}`.trim()}
       style={{
-        transitionDelay: phase === 'visible' && delayMs > 0 ? `${delayMs}ms` : undefined,
+        transitionDelay: phase === 'visible' && effectiveDelayMs > 0 ? `${effectiveDelayMs}ms` : undefined,
         ...style,
       }}
     >

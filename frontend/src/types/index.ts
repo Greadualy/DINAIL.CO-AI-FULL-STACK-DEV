@@ -31,6 +31,8 @@ export interface NailAIAnalysisResult {
   errorMessage?: string;
 }
 
+export type NailMeasurementMethod = 'manual' | 'ai_photo';
+
 export interface ConsultationNailPhotos {
   fourFingersUrl?: string;
   thumbUrl?: string;
@@ -43,6 +45,12 @@ export interface ConsultationOrder {
   userId?: string;
   customerName?: string;
   nailSizeSummary?: string;
+  measurementMethod?: NailMeasurementMethod;
+  nailMeasurements?: {
+    leftHand: NailMeasurements;
+    rightHand?: NailMeasurements;
+    unit?: string;
+  };
   nailPhotos?: ConsultationNailPhotos;
   aiConfidenceScore?: number;
   referenceLink?: string;

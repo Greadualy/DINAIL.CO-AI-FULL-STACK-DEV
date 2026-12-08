@@ -985,8 +985,9 @@ export default function OwnerDashboardPage() {
     [activeMenu, scrollDashboardToTop]
   );
 
-  // SSR-safe state hydrated from localStorage + backend API after mount
+  // SSR-safe state hydrated from backend API after mount (fallback to localStorage only on error)
   const [consultations, setConsultations] = useState<AdminOrder[]>([]);
+  const [hasLoadedInitialOrders, setHasLoadedInitialOrders] = useState(false);
   const [offlineSales, setOfflineSales] = useState<OfflineSaleItem[]>([]);
   const [offlineBatches, setOfflineBatches] = useState<OfflineBatch[]>([]);
 
@@ -997,11 +998,14 @@ export default function OwnerDashboardPage() {
     }, 3200);
   }, []);
 
-  const syncConsultationsFromBackend = useCallback(async () => {
+  const syncConsultationsFromBackend = useCallback(async (): Promise<boolean> => {
     const merged = await fetchConsultationsWithAuth();
     if (merged) {
       setConsultations(merged);
+      setHasLoadedInitialOrders(true);
+      return true;
     }
+    return false;
   }, []);
 
   // Redirect strictly if an Admin user tries to open /owner
@@ -1015,18 +1019,24 @@ export default function OwnerDashboardPage() {
     if (isAuthLoading || !canAccessOwner) return;
     let isMounted = true;
     const hydrateTimer = setTimeout(() => {
-      setConsultations(loadAllConsultations());
       setOfflineSales(loadOfflineSales());
       setOfflineBatches(loadOfflineBatches());
     }, 0);
-    fetchConsultationsWithAuth().then((merged) => {
-      if (isMounted && merged) {
-        setConsultations(merged);
-      }
-    });
-    loadingTimerRef.current = setTimeout(() => {
-      setIsLoading(false);
-    }, 400);
+    fetchConsultationsWithAuth()
+      .then((merged) => {
+        if (!isMounted) return;
+        if (merged) {
+          setConsultations(merged);
+        } else {
+          setConsultations(loadAllConsultations());
+        }
+        setHasLoadedInitialOrders(true);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      });
     return () => {
       isMounted = false;
       clearTimeout(hydrateTimer);
@@ -1037,7 +1047,7 @@ export default function OwnerDashboardPage() {
   }, [isAuthLoading, canAccessOwner]);
 
   useEffect(() => {
-    if (isAuthLoading || !canAccessOwner) return;
+    if (isAuthLoading || !canAccessOwner || !hasLoadedInitialOrders) return;
     if (activeMenu !== 'orderan' && activeMenu !== 'penjualan') return;
     let isMounted = true;
     fetchConsultationsWithAuth().then((merged) => {
@@ -1048,7 +1058,7 @@ export default function OwnerDashboardPage() {
     return () => {
       isMounted = false;
     };
-  }, [activeMenu, isAuthLoading, canAccessOwner]);
+  }, [activeMenu, isAuthLoading, canAccessOwner, hasLoadedInitialOrders]);
 
   const refreshData = useCallback(async () => {
     if (isRefreshing) return;
@@ -1059,7 +1069,6 @@ export default function OwnerDashboardPage() {
     setIsRefreshing(true);
     setRefreshNotice('loading');
     const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
-    setConsultations(loadAllConsultations());
     setOfflineSales(loadOfflineSales());
     setOfflineBatches(loadOfflineBatches());
     try {
@@ -1095,8 +1104,11 @@ export default function OwnerDashboardPage() {
   );
 
   const antrianCount = useMemo(
-    () => consultations.filter((o) => normalizeOrderStatus(o.status) === 'menunggu').length,
-    [consultations]
+    () =>
+      hasLoadedInitialOrders
+        ? consultations.filter((o) => normalizeOrderStatus(o.status) === 'menunggu').length
+        : 0,
+    [consultations, hasLoadedInitialOrders]
   );
 
   const handleTimeRangeChange = (nextRange: TimeRange) => {

@@ -121,25 +121,79 @@ const getMe = async (req, res, next) => {
 
 const saveNailSize = async (req, res, next) => {
   try {
-    const { uid } = req.user;
-    const { preset, measurements } = req.body || {};
+    const { uid, email, name: tokenName, picture } = req.user;
+    const { preset, measurements, measurementMethod } = req.body || {};
 
-    if (!measurements) {
+    if (!measurements || typeof measurements !== 'object' || Array.isArray(measurements)) {
       return res.status(400).json({
         success: false,
-        message: 'Data ukuran kuku (measurements) wajib disertakan.',
+        message: 'Data ukuran kuku (measurements) wajib disertakan dalam format objek.',
       });
     }
 
+    // Pastikan objek JSON bersih dari nilai undefined/NaN sebelum dikirim ke Prisma
+    const sanitizedMeasurements = JSON.parse(JSON.stringify(measurements));
+    if (measurementMethod && !sanitizedMeasurements.measurementMethod) {
+      sanitizedMeasurements.measurementMethod = measurementMethod;
+    }
+    const cleanPreset = typeof preset === 'string' && preset.trim() ? preset.trim() : 'Custom';
+
     console.log(`[Auth] Saving nail size measurements for user (${uid})...`);
 
-    const updatedUser = await prisma.user.update({
+    const existingUser = await prisma.user.findUnique({
       where: { firebaseUid: uid },
-      data: {
-        savedSizePreset: preset || 'Custom',
-        savedMeasurements: measurements,
-      },
+      select: { id: true },
     });
+
+    let updatedUser;
+    if (existingUser) {
+      updatedUser = await prisma.user.update({
+        where: { firebaseUid: uid },
+        data: {
+          savedSizePreset: cleanPreset,
+          savedMeasurements: sanitizedMeasurements,
+        },
+        select: {
+          savedSizePreset: true,
+          savedMeasurements: true,
+        },
+      });
+    } else {
+      const fallbackEmail = email || `${uid}@dinail.local`;
+      try {
+        updatedUser = await prisma.user.create({
+          data: {
+            firebaseUid: uid,
+            email: fallbackEmail,
+            name: tokenName || 'Customer Dinail',
+            photoUrl: picture || null,
+            role: 'customer',
+            savedSizePreset: cleanPreset,
+            savedMeasurements: sanitizedMeasurements,
+          },
+          select: {
+            savedSizePreset: true,
+            savedMeasurements: true,
+          },
+        });
+      } catch (createErr) {
+        if (createErr && createErr.code === 'P2002') {
+          updatedUser = await prisma.user.update({
+            where: { firebaseUid: uid },
+            data: {
+              savedSizePreset: cleanPreset,
+              savedMeasurements: sanitizedMeasurements,
+            },
+            select: {
+              savedSizePreset: true,
+              savedMeasurements: true,
+            },
+          });
+        } else {
+          throw createErr;
+        }
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -150,7 +204,11 @@ const saveNailSize = async (req, res, next) => {
       },
     });
   } catch (error) {
-    console.error('[Auth] Error saving nail size to DB:', error.message);
+    console.error('[Auth] Error saving nail size to DB:', {
+      code: error?.code,
+      meta: error?.meta,
+      message: error?.message,
+    });
     next(error);
   }
 };

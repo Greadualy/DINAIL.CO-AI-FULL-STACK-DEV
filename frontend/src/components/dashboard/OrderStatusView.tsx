@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import ReferenceDesignPreview from '@/components/ReferenceDesignPreview';
+import { formatNailFingerDetail } from '@/services/nailSizeService';
 import {
   DashboardReveal,
   OrderStatusSkeleton,
@@ -1223,142 +1224,189 @@ function ReferenceDetailModal({
           >
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <h4 style={{ fontSize: 13.5, fontWeight: 700, color: '#141413', margin: 0 }}>
-                Verifikasi Ukuran Kuku (Hasil AI)
+                Verifikasi Ukuran Kuku
               </h4>
             </div>
 
-            {typeof order.aiConfidenceScore === 'number' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 6,
                   padding: '4px 10px',
                   borderRadius: 999,
-                  backgroundColor: '#FFF5F0',
-                  border: '1px solid rgba(243, 115, 56, 0.3)',
-                  color: '#CF4500',
+                  backgroundColor:
+                    order.nailPhotos?.fourFingersUrl || order.nailPhotos?.thumbUrl
+                      ? '#F3F0EE'
+                      : '#FFFFFF',
+                  border: '1px solid #E2DFDA',
+                  color: '#141413',
                   fontSize: 11,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   whiteSpace: 'nowrap',
                 }}
               >
-                Akurasi AI {order.aiConfidenceScore}%
+                {order.nailPhotos?.fourFingersUrl || order.nailPhotos?.thumbUrl
+                  ? 'Dengan Foto Referensi Koin'
+                  : 'Input Manual (mm)'}
               </span>
+
+              {typeof order.aiConfidenceScore === 'number' && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    backgroundColor: '#FFF5F0',
+                    border: '1px solid rgba(243, 115, 56, 0.3)',
+                    color: '#CF4500',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Akurasi AI {order.aiConfidenceScore}%
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #ECE6E0',
+              borderRadius: 10,
+              padding: '10px 12px',
+              marginBottom: 12,
+            }}
+          >
+            <p style={{ fontSize: 12.5, color: '#57534E', margin: 0, lineHeight: 1.5 }}>
+              Ringkasan ukuran aktif:{' '}
+              <strong style={{ color: '#141413' }}>{order.nailSizeSummary || 'Size M'}</strong>
+            </p>
+            {order.nailMeasurements?.leftHand && (
+              <p style={{ fontSize: 12, color: '#141413', margin: '4px 0 0', lineHeight: 1.5 }}>
+                {formatNailFingerDetail(
+                  order.nailMeasurements.leftHand,
+                  order.nailMeasurements.rightHand,
+                  !order.nailMeasurements.rightHand ||
+                    JSON.stringify(order.nailMeasurements.leftHand) ===
+                      JSON.stringify(order.nailMeasurements.rightHand)
+                )}
+              </p>
             )}
           </div>
 
-          <p style={{ fontSize: 12.5, color: '#57534E', margin: '0 0 12px', lineHeight: 1.45 }}>
-            Ringkasan ukuran aktif:{' '}
-            <strong style={{ color: '#141413' }}>{order.nailSizeSummary || 'Standar M'}</strong>
-          </p>
+          {order.nailPhotos?.fourFingersUrl || order.nailPhotos?.thumbUrl ? (
+            <div className="admin-nail-photos-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {nailPhotoSlots.map((slot) => (
+                <div
+                  key={slot.key}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid #ECE6E0',
+                    borderRadius: 12,
+                    padding: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#141413', lineHeight: 1.3 }}>
+                    {slot.label}
+                  </span>
 
-          <div className="admin-nail-photos-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {nailPhotoSlots.map((slot) => (
-              <div
-                key={slot.key}
-                style={{
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #ECE6E0',
-                  borderRadius: 12,
-                  padding: 10,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  minWidth: 0,
-                }}
-              >
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#141413', lineHeight: 1.3 }}>
-                  {slot.label}
-                </span>
-
-                {slot.url ? (
-                  <button
-                    type="button"
-                    onClick={() => setZoomPhoto({ url: slot.url!, label: slot.label })}
-                    aria-label={`Perbesar foto ${slot.label}`}
-                    style={{
-                      position: 'relative',
-                      width: '100%',
-                      aspectRatio: '4 / 3',
-                      borderRadius: 10,
-                      overflow: 'hidden',
-                      border: '1px solid #ECE6E0',
-                      padding: 0,
-                      backgroundColor: '#F3F0EE',
-                      cursor: 'zoom-in',
-                      display: 'block',
-                    }}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={slot.url}
-                      alt={slot.label}
+                  {slot.url ? (
+                    <button
+                      type="button"
+                      onClick={() => setZoomPhoto({ url: slot.url!, label: slot.label })}
+                      aria-label={`Perbesar foto ${slot.label}`}
                       style={{
+                        position: 'relative',
                         width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
+                        aspectRatio: '4 / 3',
+                        borderRadius: 10,
+                        overflow: 'hidden',
+                        border: '1px solid #ECE6E0',
+                        padding: 0,
+                        backgroundColor: '#F3F0EE',
+                        cursor: 'zoom-in',
                         display: 'block',
                       }}
-                    />
-                    <span
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={slot.url}
+                        alt={slot.label}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          display: 'block',
+                        }}
+                      />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: 6,
+                          right: 6,
+                          backgroundColor: 'rgba(20, 20, 19, 0.78)',
+                          backdropFilter: 'blur(4px)',
+                          color: '#FFFFFF',
+                          fontSize: 10,
+                          fontWeight: 600,
+                          padding: '3px 8px',
+                          borderRadius: 999,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        Perbesar
+                      </span>
+                    </button>
+                  ) : (
+                    <div
                       style={{
-                        position: 'absolute',
-                        bottom: 6,
-                        right: 6,
-                        backgroundColor: 'rgba(20, 20, 19, 0.78)',
-                        backdropFilter: 'blur(4px)',
-                        color: '#FFFFFF',
-                        fontSize: 10,
-                        fontWeight: 600,
-                        padding: '3px 8px',
-                        borderRadius: 999,
-                        lineHeight: 1.2,
+                        width: '100%',
+                        aspectRatio: '4 / 3',
+                        borderRadius: 10,
+                        border: '1px dashed #DDD6CE',
+                        backgroundColor: '#FAF7F5',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        padding: 10,
+                        textAlign: 'center',
+                        color: '#71717A',
                       }}
                     >
-                      Perbesar
-                    </span>
-                  </button>
-                ) : (
-                  <div
-                    style={{
-                      width: '100%',
-                      aspectRatio: '4 / 3',
-                      borderRadius: 10,
-                      border: '1px dashed #DDD6CE',
-                      backgroundColor: '#FAF7F5',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                      padding: 10,
-                      textAlign: 'center',
-                      color: '#71717A',
-                    }}
-                  >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                      <circle cx="12" cy="13" r="4" />
-                    </svg>
-                    <span style={{ fontSize: 11, lineHeight: 1.35 }}>
-                      Belum ada foto ukuran kuku
-                    </span>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+                      <span style={{ fontSize: 11, lineHeight: 1.35 }}>
+                        Foto tidak dilampirkan
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 10,
+                border: '1px solid #EAE6E1',
+                backgroundColor: '#FFFFFF',
+                fontSize: 12.5,
+                color: '#696969',
+                lineHeight: 1.5,
+              }}
+            >
+              Pelanggan menginput ukuran milimeter secara manual tanpa melampirkan foto koin.
+            </div>
+          )}
         </div>
 
         {/* ── BAGIAN UBAH STATUS & FEEDBACK ADMIN ── */}

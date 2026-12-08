@@ -1,5 +1,10 @@
 import type { ConsultationOrder, ConsultationOrderStatus, NailSizeData } from '@/types';
-import { formatNailSizeSummary, getNailSizeData } from '@/services/nailSizeService';
+import {
+  formatNailSizeSummary,
+  getNailSizeData,
+  hasValidNailMeasurements,
+  inferMeasurementMethod,
+} from '@/services/nailSizeService';
 
 /**
  * Normalizes legacy and current consultation status strings into the canonical 3-status model:
@@ -97,17 +102,29 @@ export function sanitizeReferenceImageUrl(rawUrl?: string | null): string {
  * milik userId (termasuk fourFingersPhotoUrl, thumbPhotoUrl, dan aiConfidenceScore).
  */
 export function createConsultation(payload: CreateConsultationPayload): ConsultationOrder {
-  const latestNailSize = getNailSizeData(payload.userId) || payload.fallbackNailSize || null;
+  const localNailSize = getNailSizeData(payload.userId);
+  const latestNailSize =
+    (hasValidNailMeasurements(payload.fallbackNailSize) ? payload.fallbackNailSize : null) ||
+    (hasValidNailMeasurements(localNailSize) ? localNailSize : null);
 
   const fourFingersUrl = latestNailSize?.fourFingersPhotoUrl || undefined;
   const thumbUrl = latestNailSize?.thumbPhotoUrl || undefined;
   const hasNailPhotos = Boolean(fourFingersUrl || thumbUrl);
+  const measurementMethod = latestNailSize ? inferMeasurementMethod(latestNailSize) : 'manual';
 
   const newOrder: ConsultationOrder = {
     consultationId: payload.consultationId,
     userId: payload.userId || undefined,
     customerName: payload.customerName.trim(),
     nailSizeSummary: latestNailSize ? formatNailSizeSummary(latestNailSize) : undefined,
+    measurementMethod,
+    nailMeasurements: latestNailSize
+      ? {
+          leftHand: latestNailSize.leftHand,
+          rightHand: latestNailSize.rightHand,
+          unit: 'mm',
+        }
+      : undefined,
     nailPhotos: hasNailPhotos
       ? {
           fourFingersUrl,

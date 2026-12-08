@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useRole } from '@/context/RoleContext';
-import CityCombobox from './CityCombobox';
 
 type AuthModalMode = 'providers' | 'signin' | 'signup' | 'otp' | 'forgot-password';
 
@@ -24,8 +23,6 @@ export default function RoleSwitcherModal() {
   const [mode, setMode] = useState<AuthModalMode>('providers');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -45,8 +42,6 @@ export default function RoleSwitcherModal() {
     setMode('providers');
     setName('');
     setEmail('');
-    setPhone('');
-    setCity('');
     setPassword('');
     setConfirmPassword('');
     setShowPassword(false);
@@ -175,15 +170,6 @@ export default function RoleSwitcherModal() {
         setErrorMessage('Mohon masukkan nama lengkapmu.');
         return;
       }
-      const normalizedPhone = phone.replace(/[\s-]/g, '').trim();
-      if (!normalizedPhone || !/^(\+?\d{9,15})$/.test(normalizedPhone)) {
-        setErrorMessage('Mohon masukkan nomor WhatsApp yang valid (9–15 digit angka).');
-        return;
-      }
-      if (!city.trim()) {
-        setErrorMessage('Mohon pilih atau ketik alamat / kotamu.');
-        return;
-      }
       if (!isStrongPassword) {
         setErrorMessage('Kata sandi belum memenuhi semua kriteria keamanan yang diminta.');
         return;
@@ -200,7 +186,7 @@ export default function RoleSwitcherModal() {
     try {
       const flowResult =
         mode === 'signup'
-          ? await registerWithEmail(name, cleanEmail, password, phone.replace(/[\s-]/g, '').trim(), city.trim())
+          ? await registerWithEmail(name, cleanEmail, password)
           : await loginWithEmail(cleanEmail, password);
 
       if (flowResult.needsOtp) {
@@ -438,7 +424,7 @@ export default function RoleSwitcherModal() {
             style={{
               backgroundColor: '#FFFFFF',
               borderRadius: '32px',
-              padding: '32px 28px',
+              padding: '28px 26px',
               maxWidth: '420px',
               maxHeight: '90vh',
               overflowY: 'auto',
@@ -986,47 +972,6 @@ export default function RoleSwitcherModal() {
                     style={inputStyle}
                   />
                 </div>
-
-                {mode === 'signup' && (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="dinail-auth-phone"
-                        style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
-                      >
-                        Nomor WhatsApp
-                      </label>
-                      <input
-                        id="dinail-auth-phone"
-                        type="tel"
-                        inputMode="tel"
-                        className="dinail-auth-input"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/[^\d+\-\s]/g, ''))}
-                        placeholder="Contoh: 081234567890"
-                        autoComplete="tel"
-                        required
-                        style={inputStyle}
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="dinail-auth-city"
-                        style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#141413', marginBottom: 6 }}
-                      >
-                        Alamat / Kota
-                      </label>
-                      <CityCombobox
-                        id="dinail-auth-city"
-                        value={city}
-                        onChange={setCity}
-                        placeholder="Cari atau pilih kota / wilayah"
-                        disabled={isSubmitting}
-                      />
-                    </div>
-                  </>
-                )}
 
                 <div>
                   <div
